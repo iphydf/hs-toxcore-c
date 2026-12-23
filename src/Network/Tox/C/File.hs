@@ -3,6 +3,7 @@ module Network.Tox.C.File
     ( toxFileControl
     , toxFileSeek
     , toxFileGetFileId
+    , toxFileGetSerial
     , toxFileById
     , toxFileSend
     , toxFileSendChunk
@@ -18,7 +19,8 @@ import           Network.Tox.C.Types   (ErrFileById, ErrFileControl, ErrFileGet,
                                         ErrFileSeek, ErrFileSend,
                                         ErrFileSendChunk, FileControl, FileId,
                                         FileKind (..), FileNumber (..),
-                                        FriendNumber (..), Tox (..))
+                                        FileSerial (..), FriendNumber (..),
+                                        Tox (..))
 
 -- | Sends a file control command to a friend for a given file transfer.
 --
@@ -62,13 +64,24 @@ toxFileGetFileId
 toxFileGetFileId (Tox tox) (FriendNumber friendNumber) (FileNumber fileNumber) =
     getFixedBytesErr $ Raw.tox_file_get_file_id tox friendNumber fileNumber
 
+-- | Get the serial of a file transfer.
+--
+-- * @friendNumber@: The friend number of the friend the file is being
+--   transferred to or received from.
+-- * @fileNumber@: The friend-specific identifier for the file transfer.
+toxFileGetSerial
+    :: Tox -> FriendNumber -> FileNumber -> IO (Either ErrFileGet FileSerial)
+toxFileGetSerial (Tox tox) (FriendNumber friendNumber) (FileNumber fileNumber) =
+    fmap FileSerial
+        <$> callErrFun (Raw.tox_file_get_serial tox friendNumber fileNumber)
+
 -- | Return the file number associated with the specified friend number and File
 -- ID.
 --
 -- * @friendNumber@: The friend number of the friend the file is being sent to
 --   or received from.
 -- * @fileId@: A memory region of at least
---   'Network.Tox.C.Constants.toxFileIdLength' bytes.
+--   'Network.Tox.C.Constants.toxFileIdSize' bytes.
 toxFileById
     :: Tox -> FriendNumber -> FileId -> IO (Either ErrFileById FileNumber)
 toxFileById (Tox tox) (FriendNumber friendNumber) fileId =
@@ -79,51 +92,52 @@ toxFileById (Tox tox) (FriendNumber friendNumber) fileId =
 -- | Send a file transmission request.
 --
 -- Maximum filename length is 'Network.Tox.C.Constants.toxMaxFilenameLength'
--- bytes. The filename should be a plain file name, not a path with directory
--- names.
+-- bytes. The filename should generally just be a file name, not a path with
+-- directory names.
 --
--- If a non-UINT64_MAX file size is provided, both sides can use it to track
--- sending progress. Set file size to UINT64_MAX for streaming data of unknown
--- size.
+-- If a non-UINT64_MAX file size is provided, it can be used by both sides to
+-- determine the sending progress. File size can be set to UINT64_MAX for
+-- streaming data of unknown size.
 --
--- File transmission occurs in chunks requested through the @file_chunk_request@
--- event.
+-- File transmission occurs in chunks, which are requested through the
+-- @file_chunk_request@ event.
 --
--- When a friend disconnects, Tox purges all file transfers for that friend.
+-- When a friend goes offline, all file transfers associated with the friend
+-- get purged.
 --
 -- If the file contents change during a transfer, the behaviour is unspecified
--- in general. The actual outcome depends on how the file changed and how the
--- client determines file size.
+-- in general. What will actually happen depends on the mode in which the file
+-- was modified and how the client determines the file size.
 --
--- \- If the file size increased \- in streaming mode (file_size = UINT64_MAX),
--- the behaviour matches expectations. \- in file mode (file_size !=
--- UINT64_MAX), the file_chunk_request callback receives length = 0 when Tox
--- considers the transfer finished. If the client caches the original file size,
--- the transfer terminates normally. If the client re-reads the size, the client
--- assumes the friend cancelled the transfer. \- If the file size decreased \-
--- in streaming mode, the behaviour matches expectations. \- in file mode, the
--- callback returns 0 at the earlier end-of-file. This signals to the friend
--- that the transfer was cancelled. \- If the file contents changed \- before
--- the current read position, the local and remote files will differ after the
--- transfer terminates. \- after the current read position, the file transfer
--- succeeds as expected. \- In either case, both sides treat the transfer as
--- complete and successful.
+-- \- If the file size was increased \- and sending mode was streaming
+-- (file_size = UINT64_MAX), the behaviour will be as expected. \- and sending
+-- mode was file (file_size != UINT64_MAX), the file_chunk_request callback
+-- will receive length = 0 when Tox thinks the file transfer has finished. If
+-- the client remembers the file size as it was when sending the request, it
+-- will terminate the transfer normally. If the client re-reads the size, it
+-- will think the friend cancelled the transfer. \- If the file size was
+-- decreased \- and sending mode was streaming, the behaviour is as expected.
+-- \- and sending mode was file, the callback will return 0 at the new
+-- (earlier) end-of-file, signaling to the friend that the transfer was
+-- cancelled. \- If the file contents were modified \- at a position before
+-- the current read, the two files (local and remote) will differ after the
+-- transfer terminates. \- at a position after the current read, the file
+-- transfer will succeed as expected. \- In either case, both sides will
+-- regard the transfer as complete and successful.
 --
--- * @friendNumber@: Friend number for the recipient.
---
--- * @kind@: Meaning of the file to send.
---
--- * @fileSize@: File size in bytes. Use UINT64_MAX for unknown or streaming
--- sizes.
---
--- * @fileId@: File identifier of length
--- 'Network.Tox.C.Constants.toxFileIdLength' to uniquely identify transfers
--- across Tox restarts. If NULL, the library generates a random identifier that
--- can be read with @tox_file_get_file_id()@.
---
--- * @filename@: File name sent with the request. This does not need to match
--- the actual name. If filename_length is 0, this parameter is ignored and can
--- be NULL.
+-- * @friendNumber@: The friend number of the friend the file send request
+--   should be sent to.
+-- * @kind@: The meaning of the file to be sent.
+-- * @fileSize@: Size in bytes of the file the client wants to send,
+--   UINT64_MAX if unknown or streaming.
+-- * @fileId@: A file identifier of length
+--   'Network.Tox.C.Constants.toxFileIdSize' that can be used to uniquely
+--   identify file transfers across Tox restarts. If NULL, a random one will
+--   be generated by the library. It can then be obtained by using
+--   @tox_file_get_file_id()@.
+-- * @filename@: Name of the file. Does not need to be the actual name. This
+--   name will be sent along with the file send request. If filename_length is
+--   0, this parameter is ignored (it can be NULL).
 toxFileSend
     :: Tox
     -> FriendNumber

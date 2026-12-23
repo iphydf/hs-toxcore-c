@@ -3,9 +3,8 @@
 module FFI.Tox.Events where
 
 import           Data.Word          (Word32, Word8)
-import           FFI.Tox.Types      (CErrEventsGetBytes, CErrEventsIterate,
-                                     EventStruct, EventsPtr, IterateOptionsPtr,
-                                     SystemPtr, ToxPtr)
+import           FFI.Tox.Types      (CErrEventsIterate, EventStruct, EventsPtr,
+                                     IterateOptionsPtr, SystemPtr, ToxPtr)
 import           Foreign.C.ConstPtr (ConstPtr (..))
 import           Foreign.C.Types    (CBool (..), CChar (..), CInt (..))
 import           Foreign.Ptr        (Ptr)
@@ -23,7 +22,7 @@ foreign import capi "tox/tox_events.h tox_events_free" tox_events_free
 foreign import capi "tox/tox_events.h tox_events_bytes_size" tox_events_bytes_size
     :: EventsPtr -> IO Word32
 foreign import capi "tox/tox_events.h tox_events_get_bytes" tox_events_get_bytes
-    :: EventsPtr -> Ptr Word8 -> Word32 -> Ptr CErrEventsGetBytes -> IO CBool
+    :: EventsPtr -> Ptr Word8 -> IO CBool
 foreign import capi "tox/tox_events.h tox_events_load" tox_events_load
     :: SystemPtr -> Ptr Word8 -> Word32 -> IO EventsPtr
 foreign import capi "tox/tox_events.h tox_events_equal" tox_events_equal

@@ -29,11 +29,11 @@ spec = do
             options <- must defaultOptions
             let changed = options
                     { udpEnabled = not (udpEnabled options)
-                    , proxyType = ProxyTypeSocks5
+                    , proxyType = OptionsProxyTypeSocks5
                     , proxyHost = "proxy.example"
                     , proxyPort = Port 9050
                     , savedata = "not really a save"
-                    , savedataType = SavedataTypeToxSave
+                    , savedataType = OptionsSavedataTypeToxSave
                     , experimentalDisableDns = True
                     }
             withOptions changed peekOptions `shouldReturn` Right changed
@@ -68,7 +68,7 @@ spec = do
             (save, publicKey) <- must $ withTox options $ \tox -> do
                 must (toxSelfSetName tox "Alice")
                 (,) <$> toxGetSavedata tox <*> toxSelfGetPublicKey tox
-            let restored = options { savedataType = SavedataTypeToxSave, savedata = save }
+            let restored = options { savedataType = OptionsSavedataTypeToxSave, savedata = save }
             must $ withTox restored $ \tox -> do
                 toxSelfGetPublicKey tox `shouldReturn` publicKey
                 toxSelfGetName tox `shouldReturn` "Alice"

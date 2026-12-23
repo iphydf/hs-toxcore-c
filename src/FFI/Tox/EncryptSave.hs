@@ -10,11 +10,11 @@ import           Foreign.C.Types    (CBool (..), CChar (..), CInt (..),
                                      CSize (..))
 import           Foreign.Ptr        (FunPtr, Ptr)
 
-foreign import capi "tox/toxencryptsave.h tox_pass_salt_length" tox_pass_salt_length
+foreign import capi "tox/toxencryptsave.h tox_pass_salt_size" tox_pass_salt_size
     :: Word32
-foreign import capi "tox/toxencryptsave.h tox_pass_key_length" tox_pass_key_length
+foreign import capi "tox/toxencryptsave.h tox_pass_key_size" tox_pass_key_size
     :: Word32
-foreign import capi "tox/toxencryptsave.h tox_pass_encryption_extra_length" tox_pass_encryption_extra_length
+foreign import capi "tox/toxencryptsave.h tox_pass_encryption_extra_size" tox_pass_encryption_extra_size
     :: Word32
 foreign import capi "tox/toxencryptsave.h tox_err_key_derivation_to_string" tox_err_key_derivation_to_string
     :: CInt -> IO (ConstPtr CChar)

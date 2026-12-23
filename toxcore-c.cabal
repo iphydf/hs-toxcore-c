@@ -30,6 +30,7 @@ library
     FFI.Tox.Event
     FFI.Tox.Events
     FFI.Tox.LogLevel
+    FFI.Tox.Machine
     FFI.Tox.Options
     FFI.Tox.Tox
     FFI.Tox.Types
@@ -44,6 +45,7 @@ library
     Network.Tox.C.Friend
     Network.Tox.C.Group
     Network.Tox.C.Lifecycle
+    Network.Tox.C.Machine
     Network.Tox.C.Marshal
     Network.Tox.C.Options
     Network.Tox.C.Tox
@@ -62,6 +64,7 @@ test-suite testsuite
   ghc-options:      -Wall
   main-is:          testsuite.hs
   other-modules:
+    Network.Tox.C.MachineSpec
     Network.Tox.CSpec
 
   build-depends:

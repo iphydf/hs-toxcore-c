@@ -150,7 +150,7 @@ foreign import capi "tox/tox.h tox_conference_peer_get_public_key" tox_conferenc
     -> IO CBool
 foreign import capi "tox/tox.h tox_conference_peer_number_is_ours" tox_conference_peer_number_is_ours
     :: ToxPtr -> Word32 -> Word32 -> Ptr CErrConferencePeerQuery -> IO CBool
-foreign import capi "tox/tox.h tox_file_id_length" tox_file_id_length :: Word32
+foreign import capi "tox/tox.h tox_file_id_size" tox_file_id_size :: Word32
 foreign import capi "tox/tox.h tox_file_control_to_string" tox_file_control_to_string
     :: CInt -> IO (ConstPtr CChar)
 foreign import capi "tox/tox.h tox_file_control" tox_file_control
@@ -159,6 +159,8 @@ foreign import capi "tox/tox.h tox_file_seek" tox_file_seek
     :: ToxPtr -> Word32 -> Word32 -> Word64 -> Ptr CErrFileSeek -> IO CBool
 foreign import capi "tox/tox.h tox_file_get_file_id" tox_file_get_file_id
     :: ToxPtr -> Word32 -> Word32 -> Ptr Word8 -> Ptr CErrFileGet -> IO CBool
+foreign import capi "tox/tox.h tox_file_get_serial" tox_file_get_serial
+    :: ToxPtr -> Word32 -> Word32 -> Ptr CErrFileGet -> IO Word64
 foreign import capi "tox/tox.h tox_file_by_id" tox_file_by_id
     :: ToxPtr -> Word32 -> Ptr Word8 -> Ptr CErrFileById -> IO Word32
 foreign import capi "tox/tox.h tox_file_send" tox_file_send
@@ -249,7 +251,7 @@ foreign import capi "tox/tox.h tox_group_max_custom_lossless_packet_length" tox_
     :: Word32
 foreign import capi "tox/tox.h tox_group_max_group_name_length" tox_group_max_group_name_length
     :: Word32
-foreign import capi "tox/tox.h tox_group_max_password_size" tox_group_max_password_size
+foreign import capi "tox/tox.h tox_group_max_password_length" tox_group_max_password_length
     :: Word32
 foreign import capi "tox/tox.h tox_group_chat_id_size" tox_group_chat_id_size
     :: Word32
@@ -455,9 +457,9 @@ foreign import capi "tox/tox.h tox_max_friend_request_length" tox_max_friend_req
     :: Word32
 foreign import capi "tox/tox.h tox_max_message_length" tox_max_message_length
     :: Word32
-foreign import capi "tox/tox.h tox_max_custom_packet_size" tox_max_custom_packet_size
+foreign import capi "tox/tox.h tox_max_custom_packet_length" tox_max_custom_packet_length
     :: Word32
-foreign import capi "tox/tox.h tox_hash_length" tox_hash_length :: Word32
+foreign import capi "tox/tox.h tox_hash_size" tox_hash_size :: Word32
 foreign import capi "tox/tox.h tox_max_filename_length" tox_max_filename_length
     :: Word32
 foreign import capi "tox/tox.h tox_max_hostname_length" tox_max_hostname_length
@@ -473,6 +475,8 @@ foreign import capi "tox/tox.h tox_new" tox_new
 foreign import capi "tox/tox.h tox_kill" tox_kill :: ToxPtr -> IO ()
 foreign import capi "tox/tox.h tox_get_savedata_size" tox_get_savedata_size
     :: ToxPtr -> IO CSize
+foreign import capi "tox/tox.h tox_err_get_savedata_to_string" tox_err_get_savedata_to_string
+    :: CInt -> IO (ConstPtr CChar)
 foreign import capi "tox/tox.h tox_get_savedata" tox_get_savedata
     :: ToxPtr -> Ptr Word8 -> IO ()
 foreign import capi "tox/tox.h tox_err_bootstrap_to_string" tox_err_bootstrap_to_string
@@ -505,12 +509,16 @@ foreign import capi "tox/tox.h tox_self_set_name" tox_self_set_name
     :: ToxPtr -> Ptr Word8 -> CSize -> Ptr CErrSetInfo -> IO CBool
 foreign import capi "tox/tox.h tox_self_get_name_size" tox_self_get_name_size
     :: ToxPtr -> IO CSize
+foreign import capi "tox/tox.h tox_err_self_get_name_to_string" tox_err_self_get_name_to_string
+    :: CInt -> IO (ConstPtr CChar)
 foreign import capi "tox/tox.h tox_self_get_name" tox_self_get_name
     :: ToxPtr -> Ptr Word8 -> IO ()
 foreign import capi "tox/tox.h tox_self_set_status_message" tox_self_set_status_message
     :: ToxPtr -> Ptr Word8 -> CSize -> Ptr CErrSetInfo -> IO CBool
 foreign import capi "tox/tox.h tox_self_get_status_message_size" tox_self_get_status_message_size
     :: ToxPtr -> IO CSize
+foreign import capi "tox/tox.h tox_err_self_get_status_message_to_string" tox_err_self_get_status_message_to_string
+    :: CInt -> IO (ConstPtr CChar)
 foreign import capi "tox/tox.h tox_self_get_status_message" tox_self_get_status_message
     :: ToxPtr -> Ptr Word8 -> IO ()
 foreign import capi "tox/tox.h tox_self_set_status" tox_self_set_status
@@ -525,6 +533,8 @@ foreign import capi "tox/tox.h tox_err_friend_by_public_key_to_string" tox_err_f
     :: CInt -> IO (ConstPtr CChar)
 foreign import capi "tox/tox.h tox_self_get_friend_list_size" tox_self_get_friend_list_size
     :: ToxPtr -> IO CSize
+foreign import capi "tox/tox.h tox_err_self_get_friend_list_to_string" tox_err_self_get_friend_list_to_string
+    :: CInt -> IO (ConstPtr CChar)
 foreign import capi "tox/tox.h tox_self_get_friend_list" tox_self_get_friend_list
     :: ToxPtr -> Ptr Word32 -> IO ()
 foreign import capi "tox/tox.h tox_err_friend_get_public_key_to_string" tox_err_friend_get_public_key_to_string
@@ -569,13 +579,15 @@ foreign import capi "tox/tox.h tox_err_conference_title_to_string" tox_err_confe
     :: CInt -> IO (ConstPtr CChar)
 foreign import capi "tox/tox.h tox_conference_get_chatlist_size" tox_conference_get_chatlist_size
     :: ToxPtr -> IO CSize
+foreign import capi "tox/tox.h tox_err_conference_get_chatlist_to_string" tox_err_conference_get_chatlist_to_string
+    :: CInt -> IO (ConstPtr CChar)
 foreign import capi "tox/tox.h tox_conference_get_chatlist" tox_conference_get_chatlist
     :: ToxPtr -> Ptr Word32 -> IO ()
 foreign import capi "tox/tox.h tox_err_conference_get_type_to_string" tox_err_conference_get_type_to_string
     :: CInt -> IO (ConstPtr CChar)
-foreign import capi "tox/tox.h tox_err_conference_by_id_to_string" tox_err_conference_by_id_to_string
+foreign import capi "tox/tox.h tox_err_conference_get_id_to_string" tox_err_conference_get_id_to_string
     :: CInt -> IO (ConstPtr CChar)
-foreign import capi "tox/tox.h tox_err_conference_by_uid_to_string" tox_err_conference_by_uid_to_string
+foreign import capi "tox/tox.h tox_err_conference_by_id_to_string" tox_err_conference_by_id_to_string
     :: CInt -> IO (ConstPtr CChar)
 foreign import capi "tox/tox.h tox_err_friend_custom_packet_to_string" tox_err_friend_custom_packet_to_string
     :: CInt -> IO (ConstPtr CChar)
@@ -595,8 +607,6 @@ foreign import capi "tox/tox.h tox_err_group_is_connected_to_string" tox_err_gro
     :: CInt -> IO (ConstPtr CChar)
 foreign import capi "tox/tox.h tox_err_group_disconnect_to_string" tox_err_group_disconnect_to_string
     :: CInt -> IO (ConstPtr CChar)
-foreign import capi "tox/tox.h tox_err_group_reconnect_to_string" tox_err_group_reconnect_to_string
-    :: CInt -> IO (ConstPtr CChar)
 foreign import capi "tox/tox.h tox_err_group_leave_to_string" tox_err_group_leave_to_string
     :: CInt -> IO (ConstPtr CChar)
 foreign import capi "tox/tox.h tox_err_group_self_query_to_string" tox_err_group_self_query_to_string
@@ -615,6 +625,8 @@ foreign import capi "tox/tox.h tox_err_group_by_id_to_string" tox_err_group_by_i
     :: CInt -> IO (ConstPtr CChar)
 foreign import capi "tox/tox.h tox_group_get_group_list_size" tox_group_get_group_list_size
     :: ToxPtr -> IO Word32
+foreign import capi "tox/tox.h tox_err_group_get_group_list_to_string" tox_err_group_get_group_list_to_string
+    :: CInt -> IO (ConstPtr CChar)
 foreign import capi "tox/tox.h tox_group_get_group_list" tox_group_get_group_list
     :: ToxPtr -> Ptr Word32 -> IO ()
 foreign import capi "tox/tox.h tox_err_group_send_message_to_string" tox_err_group_send_message_to_string

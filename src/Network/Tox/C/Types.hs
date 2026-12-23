@@ -1,6 +1,6 @@
 {-# LANGUAGE GeneralizedNewtypeDeriving #-}
 {-# LANGUAGE PatternSynonyms            #-}
--- | The types the safe API shares: enums, ids, fixed-size byte strings, and
+-- | Types shared by the safe API: enums, IDs, fixed-size byte strings, and
 -- handles.
 module Network.Tox.C.Types
     ( -- * Enumerations
@@ -8,8 +8,9 @@ module Network.Tox.C.Types
     , Connection (..)
     , ErrBootstrap (..)
     , ErrConferenceById (..)
-    , ErrConferenceByUid (..)
     , ErrConferenceDelete (..)
+    , ErrConferenceGetChatlist (..)
+    , ErrConferenceGetId (..)
     , ErrConferenceGetType (..)
     , ErrConferenceInvite (..)
     , ErrConferenceJoin (..)
@@ -38,8 +39,10 @@ module Network.Tox.C.Types
     , ErrFriendSendMessage (..)
     , ErrGetPort (..)
     , ErrGetSalt (..)
+    , ErrGetSavedata (..)
     , ErrGroupById (..)
     , ErrGroupDisconnect (..)
+    , ErrGroupGetGroupList (..)
     , ErrGroupInviteAccept (..)
     , ErrGroupInviteFriend (..)
     , ErrGroupIsConnected (..)
@@ -48,7 +51,6 @@ module Network.Tox.C.Types
     , ErrGroupLeave (..)
     , ErrGroupNew (..)
     , ErrGroupPeerQuery (..)
-    , ErrGroupReconnect (..)
     , ErrGroupSelfNameSet (..)
     , ErrGroupSelfQuery (..)
     , ErrGroupSelfStatusSet (..)
@@ -68,6 +70,9 @@ module Network.Tox.C.Types
     , ErrKeyDerivation (..)
     , ErrNew (..)
     , ErrOptionsNew (..)
+    , ErrSelfGetFriendList (..)
+    , ErrSelfGetName (..)
+    , ErrSelfGetStatusMessage (..)
     , ErrSetInfo (..)
     , ErrSetTyping (..)
     , EventType (..)
@@ -81,8 +86,8 @@ module Network.Tox.C.Types
     , GroupVoiceState (..)
     , LogLevel (..)
     , MessageType (..)
-    , ProxyType (..)
-    , SavedataType (..)
+    , OptionsProxyType (..)
+    , OptionsSavedataType (..)
     , UserStatus (..)
     , AvCallControl (..)
     , AvErrAnswer (..)
@@ -122,6 +127,7 @@ module Network.Tox.C.Types
     , AvHeight (..)
     , AvSamplingRate (..)
     , AvWidth (..)
+    , FileSerial (..)
     , Port (..)
       -- * Fixed-size byte strings
     , Address
@@ -131,6 +137,7 @@ module Network.Tox.C.Types
     , GroupChatId
     , GroupPeerPublicKey
     , Hash
+    , MachineIp
     , PassSalt
     , PublicKey
     , SecretKey
@@ -142,16 +149,17 @@ module Network.Tox.C.Types
 
 import           Data.Bits               (Bits)
 import           Data.ByteString         (ByteString)
-import           Data.Word               (Word16, Word32, Word8)
+import           Data.Word               (Word16, Word32, Word64, Word8)
 import           FFI.Tox.Types           (PassKeyStruct, ToxAvPtr, ToxPtr)
 import           Foreign.C.Enum          (CEnum (..), unknownCEnum)
 import           Foreign.ForeignPtr      (ForeignPtr)
 import           Network.Tox.C.Constants (toxAddressSize, toxConferenceIdSize,
-                                          toxDhtIdSize, toxFileIdLength,
+                                          toxDhtIdSize, toxFileIdSize,
                                           toxGroupChatIdSize,
                                           toxGroupPeerPublicKeySize,
-                                          toxHashLength, toxPassSaltLength,
-                                          toxPublicKeySize, toxSecretKeySize)
+                                          toxHashSize, toxMachineIpSize,
+                                          toxPassSaltSize, toxPublicKeySize,
+                                          toxSecretKeySize)
 import           Network.Tox.C.Marshal   (CallbackRegistry, FixedBytes (..))
 
 data ConferenceType
@@ -239,22 +247,6 @@ instance CEnum ErrConferenceById where
     fromCEnum 2 = ErrConferenceByIdNotFound
     fromCEnum n = unknownCEnum "Tox_Err_Conference_By_Id" n
 
-data ErrConferenceByUid
-    = ErrConferenceByUidNull
-      -- ^ One of the arguments to the function was NULL when it was not
-      -- expected.
-    | ErrConferenceByUidNotFound
-      -- ^ No conference with the given uid exists on the conference list.
-    deriving (Eq, Ord, Enum, Bounded, Read, Show)
-
-instance CEnum ErrConferenceByUid where
-    toCEnum ErrConferenceByUidNull     = 1
-    toCEnum ErrConferenceByUidNotFound = 2
-
-    fromCEnum 1 = ErrConferenceByUidNull
-    fromCEnum 2 = ErrConferenceByUidNotFound
-    fromCEnum n = unknownCEnum "Tox_Err_Conference_By_Uid" n
-
 data ErrConferenceDelete
     = ErrConferenceDeleteConferenceNotFound
       -- ^ The conference number passed did not designate a valid conference.
@@ -265,6 +257,29 @@ instance CEnum ErrConferenceDelete where
 
     fromCEnum 1 = ErrConferenceDeleteConferenceNotFound
     fromCEnum n = unknownCEnum "Tox_Err_Conference_Delete" n
+
+data ErrConferenceGetChatlist
+    = ErrConferenceGetChatlistTooSmall
+      -- ^ The buffer is smaller than the list of conferences:
+      -- tox_conference_get_chatlist_size says how big it needs to be.
+    deriving (Eq, Ord, Enum, Bounded, Read, Show)
+
+instance CEnum ErrConferenceGetChatlist where
+    toCEnum ErrConferenceGetChatlistTooSmall = 1
+
+    fromCEnum 1 = ErrConferenceGetChatlistTooSmall
+    fromCEnum n = unknownCEnum "Tox_Err_Conference_Get_Chatlist" n
+
+data ErrConferenceGetId
+    = ErrConferenceGetIdConferenceNotFound
+      -- ^ The conference number passed did not designate a valid conference.
+    deriving (Eq, Ord, Enum, Bounded, Read, Show)
+
+instance CEnum ErrConferenceGetId where
+    toCEnum ErrConferenceGetIdConferenceNotFound = 1
+
+    fromCEnum 1 = ErrConferenceGetIdConferenceNotFound
+    fromCEnum n = unknownCEnum "Tox_Err_Conference_Get_Id" n
 
 data ErrConferenceGetType
     = ErrConferenceGetTypeConferenceNotFound
@@ -284,16 +299,20 @@ data ErrConferenceInvite
       -- ^ The invite packet failed to send.
     | ErrConferenceInviteNoConnection
       -- ^ The client is not connected to the conference.
+    | ErrConferenceInviteFriendNotFound
+      -- ^ The friend_number passed did not designate a valid friend.
     deriving (Eq, Ord, Enum, Bounded, Read, Show)
 
 instance CEnum ErrConferenceInvite where
     toCEnum ErrConferenceInviteConferenceNotFound = 1
     toCEnum ErrConferenceInviteFailSend           = 2
     toCEnum ErrConferenceInviteNoConnection       = 3
+    toCEnum ErrConferenceInviteFriendNotFound     = 4
 
     fromCEnum 1 = ErrConferenceInviteConferenceNotFound
     fromCEnum 2 = ErrConferenceInviteFailSend
     fromCEnum 3 = ErrConferenceInviteNoConnection
+    fromCEnum 4 = ErrConferenceInviteFriendNotFound
     fromCEnum n = unknownCEnum "Tox_Err_Conference_Invite" n
 
 data ErrConferenceJoin
@@ -350,16 +369,21 @@ data ErrConferencePeerQuery
       -- ^ The peer number passed did not designate a valid peer.
     | ErrConferencePeerQueryNoConnection
       -- ^ The client is not connected to the conference.
+    | ErrConferencePeerQueryTooSmall
+      -- ^ The buffer is smaller than the peer's name: its @_size@ function says
+      -- how big it needs to be.
     deriving (Eq, Ord, Enum, Bounded, Read, Show)
 
 instance CEnum ErrConferencePeerQuery where
     toCEnum ErrConferencePeerQueryConferenceNotFound = 1
     toCEnum ErrConferencePeerQueryPeerNotFound       = 2
     toCEnum ErrConferencePeerQueryNoConnection       = 3
+    toCEnum ErrConferencePeerQueryTooSmall           = 4
 
     fromCEnum 1 = ErrConferencePeerQueryConferenceNotFound
     fromCEnum 2 = ErrConferencePeerQueryPeerNotFound
     fromCEnum 3 = ErrConferencePeerQueryNoConnection
+    fromCEnum 4 = ErrConferencePeerQueryTooSmall
     fromCEnum n = unknownCEnum "Tox_Err_Conference_Peer_Query" n
 
 data ErrConferenceSendMessage
@@ -403,16 +427,21 @@ data ErrConferenceTitle
       -- ^ The title is too long or empty.
     | ErrConferenceTitleFailSend
       -- ^ The title packet failed to send.
+    | ErrConferenceTitleTooSmall
+      -- ^ The buffer is smaller than the title: tox_conference_get_title_size
+      -- says how big it needs to be.
     deriving (Eq, Ord, Enum, Bounded, Read, Show)
 
 instance CEnum ErrConferenceTitle where
     toCEnum ErrConferenceTitleConferenceNotFound = 1
     toCEnum ErrConferenceTitleInvalidLength      = 2
     toCEnum ErrConferenceTitleFailSend           = 3
+    toCEnum ErrConferenceTitleTooSmall           = 4
 
     fromCEnum 1 = ErrConferenceTitleConferenceNotFound
     fromCEnum 2 = ErrConferenceTitleInvalidLength
     fromCEnum 3 = ErrConferenceTitleFailSend
+    fromCEnum 4 = ErrConferenceTitleTooSmall
     fromCEnum n = unknownCEnum "Tox_Err_Conference_Title" n
 
 data ErrDecryption
@@ -421,7 +450,7 @@ data ErrDecryption
       -- expected.
     | ErrDecryptionInvalidLength
       -- ^ The input data was shorter than
-      -- 'Network.Tox.C.Constants.toxPassEncryptionExtraLength' bytes
+      -- 'Network.Tox.C.Constants.toxPassEncryptionExtraSize' bytes
     | ErrDecryptionBadFormat
       -- ^ The input data is missing the magic number (i.e. wasn't created by
       -- this module, or is corrupted).
@@ -457,7 +486,7 @@ data ErrEncryption
       -- which is usually a lack of memory issue. The functions accepting keys
       -- do not produce this error.
     | ErrEncryptionFailed
-      -- ^ Data encryption failed.
+      -- ^ The encryption itself failed.
     deriving (Eq, Ord, Enum, Bounded, Read, Show)
 
 instance CEnum ErrEncryption where
@@ -528,8 +557,8 @@ data ErrFileControl
     | ErrFileControlNotPaused
       -- ^ A RESUME control was sent, but the file transfer is running normally.
     | ErrFileControlDenied
-      -- ^ A RESUME control was sent, but the other party paused this transfer.
-      -- The pausing party must resume the transfer.
+      -- ^ A RESUME control was sent, but the file transfer was paused by the
+      -- other party. Only the party that paused the transfer can resume it.
     | ErrFileControlAlreadyPaused
       -- ^ A PAUSE control was sent, but the file transfer was already paused.
     | ErrFileControlSendq
@@ -696,8 +725,8 @@ data ErrFriendAdd
     | ErrFriendAddOwnKey
       -- ^ The friend address belongs to the sending client.
     | ErrFriendAddAlreadySent
-      -- ^ We already sent a friend request or this address belongs to an
-      -- existing friend.
+      -- ^ A friend request has already been sent, or the address belongs to a
+      -- friend that is already on the friend list.
     | ErrFriendAddBadChecksum
       -- ^ The friend address checksum failed.
     | ErrFriendAddSetNewNospam
@@ -759,7 +788,7 @@ data ErrFriendCustomPacket
       -- ^ Attempted to send an empty packet.
     | ErrFriendCustomPacketTooLong
       -- ^ Packet data length exceeded
-      -- 'Network.Tox.C.Constants.toxMaxCustomPacketSize'.
+      -- 'Network.Tox.C.Constants.toxMaxCustomPacketLength'.
     | ErrFriendCustomPacketSendq
       -- ^ Packet queue is full.
     deriving (Eq, Ord, Enum, Bounded, Read, Show)
@@ -817,20 +846,18 @@ instance CEnum ErrFriendGetPublicKey where
     fromCEnum n = unknownCEnum "Tox_Err_Friend_Get_Public_Key" n
 
 data ErrFriendQuery
-    = ErrFriendQueryNull
-      -- ^ The pointer parameter for storing the query result (name, message)
-      -- was NULL. Unlike the @_self_@ variants of these functions, which have
-      -- no effect when a parameter is NULL, these functions return an error
-      -- in that case.
+    = ErrFriendQueryTooSmall
+      -- ^ The buffer is smaller than the name or status message: its @_size@
+      -- function says how big it needs to be.
     | ErrFriendQueryFriendNotFound
       -- ^ The friend_number did not designate a valid friend.
     deriving (Eq, Ord, Enum, Bounded, Read, Show)
 
 instance CEnum ErrFriendQuery where
-    toCEnum ErrFriendQueryNull           = 1
+    toCEnum ErrFriendQueryTooSmall       = 1
     toCEnum ErrFriendQueryFriendNotFound = 2
 
-    fromCEnum 1 = ErrFriendQueryNull
+    fromCEnum 1 = ErrFriendQueryTooSmall
     fromCEnum 2 = ErrFriendQueryFriendNotFound
     fromCEnum n = unknownCEnum "Tox_Err_Friend_Query" n
 
@@ -895,6 +922,18 @@ instance CEnum ErrGetSalt where
     fromCEnum 2 = ErrGetSaltBadFormat
     fromCEnum n = unknownCEnum "Tox_Err_Get_Salt" n
 
+data ErrGetSavedata
+    = ErrGetSavedataTooSmall
+      -- ^ The buffer is smaller than the Tox instance data:
+      -- tox_get_savedata_size says how big it needs to be.
+    deriving (Eq, Ord, Enum, Bounded, Read, Show)
+
+instance CEnum ErrGetSavedata where
+    toCEnum ErrGetSavedataTooSmall = 1
+
+    fromCEnum 1 = ErrGetSavedataTooSmall
+    fromCEnum n = unknownCEnum "Tox_Err_Get_Savedata" n
+
 data ErrGroupById
     = ErrGroupByIdNull
       -- ^ One of the arguments to the function was NULL when it was not
@@ -926,6 +965,18 @@ instance CEnum ErrGroupDisconnect where
     fromCEnum 2 = ErrGroupDisconnectAlreadyDisconnected
     fromCEnum n = unknownCEnum "Tox_Err_Group_Disconnect" n
 
+data ErrGroupGetGroupList
+    = ErrGroupGetGroupListTooSmall
+      -- ^ The buffer is smaller than the group list:
+      -- tox_group_get_group_list_size says how big it needs to be.
+    deriving (Eq, Ord, Enum, Bounded, Read, Show)
+
+instance CEnum ErrGroupGetGroupList where
+    toCEnum ErrGroupGetGroupListTooSmall = 1
+
+    fromCEnum 1 = ErrGroupGetGroupListTooSmall
+    fromCEnum n = unknownCEnum "Tox_Err_Group_Get_Group_List" n
+
 data ErrGroupInviteAccept
     = ErrGroupInviteAcceptBadInvite
       -- ^ The invite data is not in the expected format.
@@ -937,7 +988,7 @@ data ErrGroupInviteAccept
       -- ^ name_length is zero.
     | ErrGroupInviteAcceptPassword
       -- ^ Failed to set password. This usually occurs if the password exceeds
-      -- 'Network.Tox.C.Constants.toxGroupMaxPasswordSize'.
+      -- 'Network.Tox.C.Constants.toxGroupMaxPasswordLength'.
     | ErrGroupInviteAcceptFriendNotFound
       -- ^ The friend number passed did not designate a valid friend.
     | ErrGroupInviteAcceptFailSend
@@ -1016,7 +1067,7 @@ data ErrGroupJoin
       -- ^ name exceeds 'Network.Tox.C.Constants.toxMaxNameLength'.
     | ErrGroupJoinPassword
       -- ^ Failed to set password. This usually occurs if the password exceeds
-      -- 'Network.Tox.C.Constants.toxGroupMaxPasswordSize'.
+      -- 'Network.Tox.C.Constants.toxGroupMaxPasswordLength'.
     | ErrGroupJoinCore
       -- ^ There was a core error when initiating the group.
     deriving (Eq, Ord, Enum, Bounded, Read, Show)
@@ -1123,30 +1174,20 @@ data ErrGroupPeerQuery
       -- ^ The group number passed did not designate a valid group.
     | ErrGroupPeerQueryPeerNotFound
       -- ^ The ID passed did not designate a valid peer.
+    | ErrGroupPeerQueryTooSmall
+      -- ^ The buffer is smaller than the value: its @_size@ function says how
+      -- big it needs to be.
     deriving (Eq, Ord, Enum, Bounded, Read, Show)
 
 instance CEnum ErrGroupPeerQuery where
     toCEnum ErrGroupPeerQueryGroupNotFound = 1
     toCEnum ErrGroupPeerQueryPeerNotFound  = 2
+    toCEnum ErrGroupPeerQueryTooSmall      = 3
 
     fromCEnum 1 = ErrGroupPeerQueryGroupNotFound
     fromCEnum 2 = ErrGroupPeerQueryPeerNotFound
+    fromCEnum 3 = ErrGroupPeerQueryTooSmall
     fromCEnum n = unknownCEnum "Tox_Err_Group_Peer_Query" n
-
-data ErrGroupReconnect
-    = ErrGroupReconnectGroupNotFound
-      -- ^ The group number passed did not designate a valid group.
-    | ErrGroupReconnectCore
-      -- ^ There was a core error when initiating the group.
-    deriving (Eq, Ord, Enum, Bounded, Read, Show)
-
-instance CEnum ErrGroupReconnect where
-    toCEnum ErrGroupReconnectGroupNotFound = 1
-    toCEnum ErrGroupReconnectCore          = 2
-
-    fromCEnum 1 = ErrGroupReconnectGroupNotFound
-    fromCEnum 2 = ErrGroupReconnectCore
-    fromCEnum n = unknownCEnum "Tox_Err_Group_Reconnect" n
 
 data ErrGroupSelfNameSet
     = ErrGroupSelfNameSetGroupNotFound
@@ -1175,12 +1216,17 @@ instance CEnum ErrGroupSelfNameSet where
 data ErrGroupSelfQuery
     = ErrGroupSelfQueryGroupNotFound
       -- ^ The group number passed did not designate a valid group.
+    | ErrGroupSelfQueryTooSmall
+      -- ^ The buffer is smaller than the value: its @_size@ function says how
+      -- big it needs to be.
     deriving (Eq, Ord, Enum, Bounded, Read, Show)
 
 instance CEnum ErrGroupSelfQuery where
     toCEnum ErrGroupSelfQueryGroupNotFound = 1
+    toCEnum ErrGroupSelfQueryTooSmall      = 2
 
     fromCEnum 1 = ErrGroupSelfQueryGroupNotFound
+    fromCEnum 2 = ErrGroupSelfQueryTooSmall
     fromCEnum n = unknownCEnum "Tox_Err_Group_Self_Query" n
 
 data ErrGroupSelfStatusSet
@@ -1203,10 +1249,10 @@ data ErrGroupSendCustomPacket
       -- ^ The group number passed did not designate a valid group.
     | ErrGroupSendCustomPacketTooLong
       -- ^ Message length exceeded
-      -- 'Network.Tox.C.Constants.toxGroupMaxCustomLossyPacketLength' for a
-      -- lossy packet or
-      -- 'Network.Tox.C.Constants.toxGroupMaxCustomLosslessPacketLength' for a
-      -- lossless packet.
+      -- 'Network.Tox.C.Constants.toxGroupMaxCustomLossyPacketLength' if the
+      -- packet was lossy, or
+      -- 'Network.Tox.C.Constants.toxGroupMaxCustomLosslessPacketLength' if
+      -- the packet was lossless.
     | ErrGroupSendCustomPacketEmpty
       -- ^ The data pointer is NULL or length is zero.
     | ErrGroupSendCustomPacketDisconnected
@@ -1235,10 +1281,10 @@ data ErrGroupSendCustomPrivatePacket
       -- ^ The group number passed did not designate a valid group.
     | ErrGroupSendCustomPrivatePacketTooLong
       -- ^ Message length exceeded
-      -- 'Network.Tox.C.Constants.toxGroupMaxCustomLossyPacketLength' for a
-      -- lossy packet or
-      -- 'Network.Tox.C.Constants.toxGroupMaxCustomLosslessPacketLength' for a
-      -- lossless packet.
+      -- 'Network.Tox.C.Constants.toxGroupMaxCustomLossyPacketLength' if the
+      -- packet was lossy, or
+      -- 'Network.Tox.C.Constants.toxGroupMaxCustomLosslessPacketLength' if
+      -- the packet was lossless.
     | ErrGroupSendCustomPrivatePacketEmpty
       -- ^ The data pointer is NULL or length is zero.
     | ErrGroupSendCustomPrivatePacketPeerNotFound
@@ -1370,7 +1416,7 @@ data ErrGroupSetPassword
       -- password.
     | ErrGroupSetPasswordTooLong
       -- ^ Password length exceeded
-      -- 'Network.Tox.C.Constants.toxGroupMaxPasswordSize'.
+      -- 'Network.Tox.C.Constants.toxGroupMaxPasswordLength'.
     | ErrGroupSetPasswordFailSend
       -- ^ The packet failed to send.
     | ErrGroupSetPasswordMalloc
@@ -1552,12 +1598,17 @@ instance CEnum ErrGroupSetVoiceState where
 data ErrGroupStateQuery
     = ErrGroupStateQueryGroupNotFound
       -- ^ The group number passed did not designate a valid group.
+    | ErrGroupStateQueryTooSmall
+      -- ^ The buffer is smaller than the value: its @_size@ function says how
+      -- big it needs to be.
     deriving (Eq, Ord, Enum, Bounded, Read, Show)
 
 instance CEnum ErrGroupStateQuery where
     toCEnum ErrGroupStateQueryGroupNotFound = 1
+    toCEnum ErrGroupStateQueryTooSmall      = 2
 
     fromCEnum 1 = ErrGroupStateQueryGroupNotFound
+    fromCEnum 2 = ErrGroupStateQueryTooSmall
     fromCEnum n = unknownCEnum "Tox_Err_Group_State_Query" n
 
 data ErrGroupTopicSet
@@ -1673,6 +1724,42 @@ instance CEnum ErrOptionsNew where
 
     fromCEnum 1 = ErrOptionsNewMalloc
     fromCEnum n = unknownCEnum "Tox_Err_Options_New" n
+
+data ErrSelfGetFriendList
+    = ErrSelfGetFriendListTooSmall
+      -- ^ The buffer is smaller than the friend list:
+      -- tox_self_get_friend_list_size says how big it needs to be.
+    deriving (Eq, Ord, Enum, Bounded, Read, Show)
+
+instance CEnum ErrSelfGetFriendList where
+    toCEnum ErrSelfGetFriendListTooSmall = 1
+
+    fromCEnum 1 = ErrSelfGetFriendListTooSmall
+    fromCEnum n = unknownCEnum "Tox_Err_Self_Get_Friend_List" n
+
+data ErrSelfGetName
+    = ErrSelfGetNameTooSmall
+      -- ^ The buffer is smaller than the nickname: tox_self_get_name_size says
+      -- how big it needs to be.
+    deriving (Eq, Ord, Enum, Bounded, Read, Show)
+
+instance CEnum ErrSelfGetName where
+    toCEnum ErrSelfGetNameTooSmall = 1
+
+    fromCEnum 1 = ErrSelfGetNameTooSmall
+    fromCEnum n = unknownCEnum "Tox_Err_Self_Get_Name" n
+
+data ErrSelfGetStatusMessage
+    = ErrSelfGetStatusMessageTooSmall
+      -- ^ The buffer is smaller than the status message:
+      -- tox_self_get_status_message_size says how big it needs to be.
+    deriving (Eq, Ord, Enum, Bounded, Read, Show)
+
+instance CEnum ErrSelfGetStatusMessage where
+    toCEnum ErrSelfGetStatusMessageTooSmall = 1
+
+    fromCEnum 1 = ErrSelfGetStatusMessageTooSmall
+    fromCEnum n = unknownCEnum "Tox_Err_Self_Get_Status_Message" n
 
 data ErrSetInfo
     = ErrSetInfoNull
@@ -1878,8 +1965,8 @@ pattern FileKindData = FileKind 0
 -- Clients who receive avatar send requests can reject it (by sending
 -- TOX_FILE_CONTROL_CANCEL before any other controls), or accept it (by
 -- sending TOX_FILE_CONTROL_RESUME). The file_id of length
--- 'Network.Tox.C.Constants.toxHashLength' bytes (same length as
--- 'Network.Tox.C.Constants.toxFileIdLength') will contain the hash. A client
+-- 'Network.Tox.C.Constants.toxHashSize' bytes (same length as
+-- 'Network.Tox.C.Constants.toxFileIdSize') will contain the hash. A client
 -- can compare this hash with a saved hash and send TOX_FILE_CONTROL_CANCEL to
 -- terminate the avatar transfer if it matches.
 --
@@ -1901,17 +1988,17 @@ pattern FileKindSha256 = FileKind 4
 
 data GroupExitType
     = GroupExitTypeQuit
-      -- ^ This peer quit the group.
+      -- ^ The peer has quit the group.
     | GroupExitTypeTimeout
-      -- ^ Connection to this peer timed out.
+      -- ^ Your connection with this peer has timed out.
     | GroupExitTypeDisconnected
-      -- ^ Connection to this peer dropped.
+      -- ^ Your connection with this peer has been severed.
     | GroupExitTypeSelfDisconnected
       -- ^ Your connection with all peers has been severed. This will occur when
       -- you are kicked from a group, rejoin a group, or manually disconnect
       -- from a group.
     | GroupExitTypeKick
-      -- ^ A moderator kicked this peer.
+      -- ^ The peer has been kicked.
     | GroupExitTypeSyncError
       -- ^ The peer provided invalid group sync information.
     deriving (Eq, Ord, Enum, Bounded, Read, Show)
@@ -1954,7 +2041,7 @@ instance CEnum GroupJoinFail where
 
 data GroupModEvent
     = GroupModEventKick
-      -- ^ A moderator kicked a peer from the group.
+      -- ^ A peer has been kicked from the group.
     | GroupModEventObserver
       -- ^ A peer as been given the observer role.
     | GroupModEventUser
@@ -1977,12 +2064,14 @@ instance CEnum GroupModEvent where
 
 data GroupPrivacyState
     = GroupPrivacyStatePublic
-      -- ^ This group is public. Anyone may join using the Chat ID.
+      -- ^ The group is considered to be public. Anyone may join the group using
+      -- the Chat ID.
       --
-      -- In this state, the Chat ID, IP addresses and peer IDs (not Tox IDs) are
-      -- visible to anyone with access to a DHT node storing an entry for this
-      -- group. This applies even if nobody shares the Chat ID outside the
-      -- group.
+      -- If the group is in this state, even if the Chat ID is never
+      -- explicitly shared with someone outside of the group, information
+      -- including the Chat ID, IP addresses, and peer ID's (but not Tox ID's)
+      -- is visible to anyone with access to a node storing a DHT entry for
+      -- the given group.
     | GroupPrivacyStatePrivate
       -- ^ The group is considered to be private. The only way to join the group
       -- is by having someone in your contact list send you an invite.
@@ -2051,7 +2140,7 @@ data GroupVoiceState
     | GroupVoiceStateModerator
       -- ^ Moderators and Founders have permission to speak.
     | GroupVoiceStateFounder
-      -- ^ Founders have permission to speak.
+      -- ^ Only the founder may speak.
     deriving (Eq, Ord, Enum, Bounded, Read, Show)
 
 instance CEnum GroupVoiceState where
@@ -2108,45 +2197,45 @@ instance CEnum MessageType where
     fromCEnum 1 = MessageTypeAction
     fromCEnum n = unknownCEnum "Tox_Message_Type" n
 
-data ProxyType
-    = ProxyTypeNone
+data OptionsProxyType
+    = OptionsProxyTypeNone
       -- ^ Don't use a proxy.
-    | ProxyTypeHttp
+    | OptionsProxyTypeHttp
       -- ^ HTTP proxy using CONNECT.
-    | ProxyTypeSocks5
+    | OptionsProxyTypeSocks5
       -- ^ SOCKS proxy for simple socket pipes.
     deriving (Eq, Ord, Enum, Bounded, Read, Show)
 
-instance CEnum ProxyType where
-    toCEnum ProxyTypeNone   = 0
-    toCEnum ProxyTypeHttp   = 1
-    toCEnum ProxyTypeSocks5 = 2
+instance CEnum OptionsProxyType where
+    toCEnum OptionsProxyTypeNone   = 0
+    toCEnum OptionsProxyTypeHttp   = 1
+    toCEnum OptionsProxyTypeSocks5 = 2
 
-    fromCEnum 0 = ProxyTypeNone
-    fromCEnum 1 = ProxyTypeHttp
-    fromCEnum 2 = ProxyTypeSocks5
-    fromCEnum n = unknownCEnum "Tox_Proxy_Type" n
+    fromCEnum 0 = OptionsProxyTypeNone
+    fromCEnum 1 = OptionsProxyTypeHttp
+    fromCEnum 2 = OptionsProxyTypeSocks5
+    fromCEnum n = unknownCEnum "Tox_Options_Proxy_Type" n
 
-data SavedataType
-    = SavedataTypeNone
+data OptionsSavedataType
+    = OptionsSavedataTypeNone
       -- ^ No savedata.
-    | SavedataTypeToxSave
+    | OptionsSavedataTypeToxSave
       -- ^ Savedata is one that was obtained from
       -- 'Network.Tox.C.Tox.toxGetSavedata'.
-    | SavedataTypeSecretKey
+    | OptionsSavedataTypeSecretKey
       -- ^ Savedata is a secret key of length
       -- 'Network.Tox.C.Constants.toxSecretKeySize'.
     deriving (Eq, Ord, Enum, Bounded, Read, Show)
 
-instance CEnum SavedataType where
-    toCEnum SavedataTypeNone      = 0
-    toCEnum SavedataTypeToxSave   = 1
-    toCEnum SavedataTypeSecretKey = 2
+instance CEnum OptionsSavedataType where
+    toCEnum OptionsSavedataTypeNone      = 0
+    toCEnum OptionsSavedataTypeToxSave   = 1
+    toCEnum OptionsSavedataTypeSecretKey = 2
 
-    fromCEnum 0 = SavedataTypeNone
-    fromCEnum 1 = SavedataTypeToxSave
-    fromCEnum 2 = SavedataTypeSecretKey
-    fromCEnum n = unknownCEnum "Tox_Savedata_Type" n
+    fromCEnum 0 = OptionsSavedataTypeNone
+    fromCEnum 1 = OptionsSavedataTypeToxSave
+    fromCEnum 2 = OptionsSavedataTypeSecretKey
+    fromCEnum n = unknownCEnum "Tox_Options_Savedata_Type" n
 
 data UserStatus
     = UserStatusNone
@@ -2454,7 +2543,7 @@ newtype AvBitRate = AvBitRate Word32
 newtype AvChannels = AvChannels Word8
     deriving (Eq, Ord, Read, Show)
 
--- | Video frame height in pixels.
+-- | A video frame's height in pixels.
 newtype AvHeight = AvHeight Word16
     deriving (Eq, Ord, Read, Show)
 
@@ -2462,15 +2551,23 @@ newtype AvHeight = AvHeight Word16
 newtype AvSamplingRate = AvSamplingRate Word32
     deriving (Eq, Ord, Read, Show)
 
--- | Video frame width in pixels.
+-- | A video frame's width in pixels.
 newtype AvWidth = AvWidth Word16
+    deriving (Eq, Ord, Read, Show)
+
+-- | A number toxcore gives a file transfer and never gives another.
+--
+-- A later transfer can get the file number of one that ended, and a friend
+-- sending the same file again sends the same file id. The serial tells the
+-- transfers apart.
+newtype FileSerial = FileSerial Word64
     deriving (Eq, Ord, Read, Show)
 
 -- | A TCP or UDP port number.
 newtype Port = Port Word16
     deriving (Eq, Ord, Read, Show)
 
--- | 'toxAddressSize' bytes; 'Network.Tox.C.Marshal.fromBytes' makes one.
+-- | 'toxAddressSize' bytes; construct with 'Network.Tox.C.Marshal.fromBytes'.
 newtype Address = Address ByteString
     deriving (Eq, Ord, Read, Show)
 
@@ -2481,7 +2578,8 @@ instance FixedBytes Address where
 
     unsafeFromBytes = Address
 
--- | 'toxConferenceIdSize' bytes; 'Network.Tox.C.Marshal.fromBytes' makes one.
+-- | 'toxConferenceIdSize' bytes; construct with
+-- 'Network.Tox.C.Marshal.fromBytes'.
 newtype ConferenceId = ConferenceId ByteString
     deriving (Eq, Ord, Read, Show)
 
@@ -2492,7 +2590,7 @@ instance FixedBytes ConferenceId where
 
     unsafeFromBytes = ConferenceId
 
--- | 'toxDhtIdSize' bytes; 'Network.Tox.C.Marshal.fromBytes' makes one.
+-- | 'toxDhtIdSize' bytes; construct with 'Network.Tox.C.Marshal.fromBytes'.
 newtype DhtId = DhtId ByteString
     deriving (Eq, Ord, Read, Show)
 
@@ -2503,18 +2601,19 @@ instance FixedBytes DhtId where
 
     unsafeFromBytes = DhtId
 
--- | 'toxFileIdLength' bytes; 'Network.Tox.C.Marshal.fromBytes' makes one.
+-- | 'toxFileIdSize' bytes; construct with 'Network.Tox.C.Marshal.fromBytes'.
 newtype FileId = FileId ByteString
     deriving (Eq, Ord, Read, Show)
 
 instance FixedBytes FileId where
-    fixedSize _ = toxFileIdLength
+    fixedSize _ = toxFileIdSize
 
     toBytes (FileId bytes) = bytes
 
     unsafeFromBytes = FileId
 
--- | 'toxGroupChatIdSize' bytes; 'Network.Tox.C.Marshal.fromBytes' makes one.
+-- | 'toxGroupChatIdSize' bytes; construct with
+-- 'Network.Tox.C.Marshal.fromBytes'.
 newtype GroupChatId = GroupChatId ByteString
     deriving (Eq, Ord, Read, Show)
 
@@ -2525,8 +2624,8 @@ instance FixedBytes GroupChatId where
 
     unsafeFromBytes = GroupChatId
 
--- | 'toxGroupPeerPublicKeySize' bytes; 'Network.Tox.C.Marshal.fromBytes' makes
--- one.
+-- | 'toxGroupPeerPublicKeySize' bytes; construct with
+-- 'Network.Tox.C.Marshal.fromBytes'.
 newtype GroupPeerPublicKey = GroupPeerPublicKey ByteString
     deriving (Eq, Ord, Read, Show)
 
@@ -2537,29 +2636,40 @@ instance FixedBytes GroupPeerPublicKey where
 
     unsafeFromBytes = GroupPeerPublicKey
 
--- | 'toxHashLength' bytes; 'Network.Tox.C.Marshal.fromBytes' makes one.
+-- | 'toxHashSize' bytes; construct with 'Network.Tox.C.Marshal.fromBytes'.
 newtype Hash = Hash ByteString
     deriving (Eq, Ord, Read, Show)
 
 instance FixedBytes Hash where
-    fixedSize _ = toxHashLength
+    fixedSize _ = toxHashSize
 
     toBytes (Hash bytes) = bytes
 
     unsafeFromBytes = Hash
 
--- | 'toxPassSaltLength' bytes; 'Network.Tox.C.Marshal.fromBytes' makes one.
+-- | 'toxMachineIpSize' bytes; construct with 'Network.Tox.C.Marshal.fromBytes'.
+newtype MachineIp = MachineIp ByteString
+    deriving (Eq, Ord, Read, Show)
+
+instance FixedBytes MachineIp where
+    fixedSize _ = toxMachineIpSize
+
+    toBytes (MachineIp bytes) = bytes
+
+    unsafeFromBytes = MachineIp
+
+-- | 'toxPassSaltSize' bytes; construct with 'Network.Tox.C.Marshal.fromBytes'.
 newtype PassSalt = PassSalt ByteString
     deriving (Eq, Ord, Read, Show)
 
 instance FixedBytes PassSalt where
-    fixedSize _ = toxPassSaltLength
+    fixedSize _ = toxPassSaltSize
 
     toBytes (PassSalt bytes) = bytes
 
     unsafeFromBytes = PassSalt
 
--- | 'toxPublicKeySize' bytes; 'Network.Tox.C.Marshal.fromBytes' makes one.
+-- | 'toxPublicKeySize' bytes; construct with 'Network.Tox.C.Marshal.fromBytes'.
 newtype PublicKey = PublicKey ByteString
     deriving (Eq, Ord, Read, Show)
 
@@ -2570,7 +2680,7 @@ instance FixedBytes PublicKey where
 
     unsafeFromBytes = PublicKey
 
--- | 'toxSecretKeySize' bytes; 'Network.Tox.C.Marshal.fromBytes' makes one.
+-- | 'toxSecretKeySize' bytes; construct with 'Network.Tox.C.Marshal.fromBytes'.
 newtype SecretKey = SecretKey ByteString
     deriving (Eq, Ord, Read, Show)
 

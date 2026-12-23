@@ -1,4 +1,4 @@
--- | Encrypt and decrypt save data with a passphrase.
+-- | Encrypting and decrypting data (such as save data) with a passphrase.
 module Network.Tox.C.EncryptSave
     ( toxPassEncrypt
     , toxPassDecrypt
@@ -16,7 +16,7 @@ import qualified FFI.Tox.EncryptSave     as Raw
 import           Foreign.C.Enum          (callErrFun)
 import           Foreign.ForeignPtr      (newForeignPtr, withForeignPtr)
 import           Foreign.Marshal.Utils   (toBool)
-import           Network.Tox.C.Constants (toxPassEncryptionExtraLength)
+import           Network.Tox.C.Constants (toxPassEncryptionExtraSize)
 import           Network.Tox.C.Marshal   (getBytesErr, getFixedBytesErr,
                                           withBytesLen, withMaybeFixedBytes,
                                           withMaybeSizedBytes, withSizedBytes)
@@ -27,7 +27,7 @@ import           Network.Tox.C.Types     (ErrDecryption, ErrEncryption,
 -- | Encrypts the given data with the given passphrase.
 --
 -- The output array must be at least @plaintext_len +
--- TOX_PASS_ENCRYPTION_EXTRA_LENGTH@ bytes long. This delegates to
+-- TOX_PASS_ENCRYPTION_EXTRA_SIZE@ bytes long. This delegates to
 -- 'toxPassKeyDerive' and 'toxPassKeyEncrypt'.
 --
 -- * @plaintext@: A byte array of length @plaintext_len@.
@@ -38,14 +38,14 @@ toxPassEncrypt plaintext passphrase =
     withBytesLen plaintext $ \plaintextPtr plaintextLen ->
     withBytesLen passphrase $ \passphrasePtr passphraseLen ->
         getBytesErr
-            (BS.length plaintext + toxPassEncryptionExtraLength)
+            (BS.length plaintext + toxPassEncryptionExtraSize)
             (Raw.tox_pass_encrypt plaintextPtr plaintextLen passphrasePtr
                 passphraseLen)
 
 -- | Decrypts the given data with the given passphrase.
 --
 -- The output array must be at least @ciphertext_len -
--- TOX_PASS_ENCRYPTION_EXTRA_LENGTH@ bytes long. This delegates to
+-- TOX_PASS_ENCRYPTION_EXTRA_SIZE@ bytes long. This delegates to
 -- 'toxPassKeyDecrypt'.
 --
 -- * @ciphertext@: A byte array of length @ciphertext_len@.
@@ -56,7 +56,7 @@ toxPassDecrypt ciphertext passphrase =
     withBytesLen ciphertext $ \ciphertextPtr ciphertextLen ->
     withBytesLen passphrase $ \passphrasePtr passphraseLen ->
         getBytesErr
-            (BS.length ciphertext - toxPassEncryptionExtraLength)
+            (BS.length ciphertext - toxPassEncryptionExtraSize)
             (Raw.tox_pass_decrypt ciphertextPtr ciphertextLen passphrasePtr
                 passphraseLen)
 
@@ -79,7 +79,7 @@ toxPassKeyDerive passphrase =
 -- | Same as above, except use the given salt for deterministic key derivation.
 --
 -- * @passphrase@: The user-provided password. Can be empty.
--- * @salt@: An array of exactly 'Network.Tox.C.Constants.toxPassSaltLength'
+-- * @salt@: An array of exactly 'Network.Tox.C.Constants.toxPassSaltSize'
 --   bytes.
 toxPassKeyDeriveWithSalt
     :: ByteString -> Maybe PassSalt -> IO (Either ErrKeyDerivation PassKey)
@@ -95,7 +95,7 @@ toxPassKeyDeriveWithSalt passphrase salt =
 -- 'toxPassKeyDeriveWithSalt'.
 --
 -- The output array must be at least @plaintext_len +
--- TOX_PASS_ENCRYPTION_EXTRA_LENGTH@ bytes long.
+-- TOX_PASS_ENCRYPTION_EXTRA_SIZE@ bytes long.
 --
 -- * @plaintext@: A byte array of length @plaintext_len@.
 toxPassKeyEncrypt
@@ -104,7 +104,7 @@ toxPassKeyEncrypt (PassKey key) plaintext =
     withForeignPtr key $ \keyPtr ->
     withBytesLen plaintext $ \plaintextPtr plaintextLen ->
         getBytesErr
-            (BS.length plaintext + toxPassEncryptionExtraLength)
+            (BS.length plaintext + toxPassEncryptionExtraSize)
             (Raw.tox_pass_key_encrypt keyPtr plaintextPtr plaintextLen)
 
 -- | This is the inverse of 'toxPassKeyEncrypt', also using only keys produced
@@ -117,7 +117,7 @@ toxPassKeyDecrypt (PassKey key) ciphertext =
     withForeignPtr key $ \keyPtr ->
     withBytesLen ciphertext $ \ciphertextPtr ciphertextLen ->
         getBytesErr
-            (BS.length ciphertext - toxPassEncryptionExtraLength)
+            (BS.length ciphertext - toxPassEncryptionExtraSize)
             (Raw.tox_pass_key_decrypt keyPtr ciphertextPtr ciphertextLen)
 
 -- | Retrieves the salt used to encrypt the given data.
@@ -127,9 +127,9 @@ toxPassKeyDecrypt (PassKey key) ciphertext =
 -- module can be used as input.
 --
 -- The cipher text must be at least
--- 'Network.Tox.C.Constants.toxPassEncryptionExtraLength' bytes in length. The
--- salt must be 'Network.Tox.C.Constants.toxPassSaltLength' bytes in length.
--- If the passed byte arrays are smaller than required, the behaviour is
+-- 'Network.Tox.C.Constants.toxPassEncryptionExtraSize' bytes in length. The
+-- salt must be 'Network.Tox.C.Constants.toxPassSaltSize' bytes in length. If
+-- the passed byte arrays are smaller than required, the behaviour is
 -- undefined.
 --
 -- If the cipher text pointer or the salt is NULL, this function returns
@@ -139,11 +139,11 @@ toxPassKeyDecrypt (PassKey key) ciphertext =
 -- data of the appropriate size was copied.
 --
 -- * @ciphertext@: The encrypted data; at least
---   'Network.Tox.C.Constants.toxPassEncryptionExtraLength' bytes are read.
+--   'Network.Tox.C.Constants.toxPassEncryptionExtraSize' bytes are read.
 toxGetSalt :: Maybe ByteString -> IO (Either ErrGetSalt PassSalt)
 toxGetSalt ciphertext =
     withMaybeSizedBytes "ciphertext" ciphertext
-        toxPassEncryptionExtraLength $ \ciphertextPtr ->
+        toxPassEncryptionExtraSize $ \ciphertextPtr ->
         getFixedBytesErr $ Raw.tox_get_salt ciphertextPtr
 
 -- | Determines whether or not the given data is encrypted by this module.
@@ -152,14 +152,14 @@ toxGetSalt ciphertext =
 -- place by the encryption functions.
 --
 -- The data must be at least
--- 'Network.Tox.C.Constants.toxPassEncryptionExtraLength' bytes in length. If
+-- 'Network.Tox.C.Constants.toxPassEncryptionExtraSize' bytes in length. If
 -- the passed byte array is smaller than required, the behaviour is undefined.
 --
 -- If the data pointer is NULL, the behaviour is undefined
 --
 -- * @data'@: The data to check; at least
---   'Network.Tox.C.Constants.toxPassEncryptionExtraLength' bytes are read.
+--   'Network.Tox.C.Constants.toxPassEncryptionExtraSize' bytes are read.
 toxIsDataEncrypted :: ByteString -> IO Bool
 toxIsDataEncrypted data' =
-    withSizedBytes "data" data' toxPassEncryptionExtraLength $ \dataPtr ->
+    withSizedBytes "data" data' toxPassEncryptionExtraSize $ \dataPtr ->
         toBool <$> Raw.tox_is_data_encrypted dataPtr

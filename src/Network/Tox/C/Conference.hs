@@ -1,4 +1,4 @@
--- | Legacy conference chats and peer operations.
+-- | Conferences (the older group chats) and their peers.
 module Network.Tox.C.Conference
     ( toxConferenceNew
     , toxConferenceDelete
@@ -160,10 +160,12 @@ toxConferenceSendMessage (Tox tox) (ConferenceNumber conferenceNumber) type'
                 messagePtr
                 messageLen
 
--- | Write the title designated by the given conference number to a byte array.
+-- | Write the title designated by the given conference number into @title@,
+-- which is @title_size@ bytes long.
 --
--- The data written to @title@ is equal to the data received by the last
--- @conference_title@ callback.
+-- tox_conference_get_title_size says how many bytes that takes. The title is
+-- the one the last @conference_title@ callback gave. NULL is a buffer of size
+-- 0.
 toxConferenceGetTitle
     :: Tox -> ConferenceNumber -> IO (Either ErrConferenceTitle ByteString)
 toxConferenceGetTitle (Tox tox) (ConferenceNumber conferenceNumber) =
@@ -212,7 +214,11 @@ toxConferenceById (Tox tox) id' =
         fmap ConferenceNumber
             <$> callErrFun (Raw.tox_conference_by_id tox idPtr)
 
--- | Copy the name of offline_peer_number who is in conference_number to name.
+-- | Copy the name of offline_peer_number who is in conference_number into
+-- @name@, which is @name_size@ bytes long.
+--
+-- tox_conference_offline_peer_get_name_size says how many bytes that takes.
+-- NULL is a buffer of size 0.
 toxConferenceOfflinePeerGetName
     :: Tox
     -> ConferenceNumber
@@ -256,7 +262,11 @@ toxConferenceOfflinePeerGetLastActive (Tox tox)
         Raw.tox_conference_offline_peer_get_last_active tox conferenceNumber
             offlinePeerNumber
 
--- | Copy the name of peer_number who is in conference_number to name.
+-- | Copy the name of peer_number who is in conference_number into @name@, which
+-- is @name_size@ bytes long.
+--
+-- tox_conference_peer_get_name_size says how many bytes that takes. NULL is a
+-- buffer of size 0.
 toxConferencePeerGetName
     :: Tox
     -> ConferenceNumber
@@ -295,10 +305,11 @@ toxConferencePeerNumberIsOurs (Tox tox) (ConferenceNumber conferenceNumber)
             (Raw.tox_conference_peer_number_is_ours tox conferenceNumber
                 peerNumber)
 
--- | Copy a list of valid conference numbers into the array chatlist.
+-- | Copy the valid conference numbers into @chatlist@, which has room for
+-- @chatlist_count@ of them.
 --
--- Determine how much space to allocate for the array with the
--- @tox_conference_get_chatlist_size@ function.
+-- tox_conference_get_chatlist_size says how many there are. NULL has room for
+-- none.
 --
 -- Note that 'Network.Tox.C.Tox.toxGetSavedata' saves all connected
 -- conferences; when a Tox instance is created from savedata in which

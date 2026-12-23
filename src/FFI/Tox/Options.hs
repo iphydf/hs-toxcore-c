@@ -3,13 +3,17 @@
 module FFI.Tox.Options where
 
 import           Data.Word          (Word16, Word8)
-import           FFI.Tox.Types      (CErrOptionsNew, LogCb, OptionsPtr)
+import           FFI.Tox.Types      (CErrOptionsNew, OptionsLogCb, OptionsPtr)
 import           Foreign.C.ConstPtr (ConstPtr (..))
 import           Foreign.C.String   (CString)
 import           Foreign.C.Types    (CBool (..), CChar (..), CInt (..),
                                      CSize (..))
 import           Foreign.Ptr        (FunPtr, Ptr)
 
+foreign import capi "tox/tox_options.h tox_options_proxy_type_to_string" tox_options_proxy_type_to_string
+    :: CInt -> IO (ConstPtr CChar)
+foreign import capi "tox/tox_options.h tox_options_savedata_type_to_string" tox_options_savedata_type_to_string
+    :: CInt -> IO (ConstPtr CChar)
 foreign import capi "tox/tox_options.h tox_options_get_ipv6_enabled" tox_options_get_ipv6_enabled
     :: OptionsPtr -> IO CBool
 foreign import capi "tox/tox_options.h tox_options_set_ipv6_enabled" tox_options_set_ipv6_enabled
@@ -64,12 +68,10 @@ foreign import capi "tox/tox_options.h tox_options_set_savedata_data" tox_option
     :: OptionsPtr -> Ptr Word8 -> CSize -> IO CBool
 foreign import capi "tox/tox_options.h tox_options_get_savedata_length" tox_options_get_savedata_length
     :: OptionsPtr -> IO CSize
-foreign import capi "tox/tox_options.h tox_options_set_savedata_length" tox_options_set_savedata_length
-    :: OptionsPtr -> CSize -> IO ()
 foreign import capi "tox/tox_options.h tox_options_get_log_callback" tox_options_get_log_callback
-    :: OptionsPtr -> IO (FunPtr LogCb)
+    :: OptionsPtr -> IO (FunPtr OptionsLogCb)
 foreign import capi "tox/tox_options.h tox_options_set_log_callback" tox_options_set_log_callback
-    :: OptionsPtr -> FunPtr LogCb -> IO ()
+    :: OptionsPtr -> FunPtr OptionsLogCb -> IO ()
 foreign import capi "tox/tox_options.h tox_options_get_log_user_data" tox_options_get_log_user_data
     :: OptionsPtr -> IO (Ptr ())
 foreign import capi "tox/tox_options.h tox_options_set_log_user_data" tox_options_set_log_user_data
@@ -98,9 +100,5 @@ foreign import capi "tox/tox_options.h tox_options_new" tox_options_new
     :: Ptr CErrOptionsNew -> IO OptionsPtr
 foreign import capi "tox/tox_options.h tox_options_free" tox_options_free
     :: OptionsPtr -> IO ()
-foreign import capi "tox/tox_options.h tox_proxy_type_to_string" tox_proxy_type_to_string
-    :: CInt -> IO (ConstPtr CChar)
-foreign import capi "tox/tox_options.h tox_savedata_type_to_string" tox_savedata_type_to_string
-    :: CInt -> IO (ConstPtr CChar)
 foreign import capi "tox/tox_options.h tox_err_options_new_to_string" tox_err_options_new_to_string
     :: CInt -> IO (ConstPtr CChar)

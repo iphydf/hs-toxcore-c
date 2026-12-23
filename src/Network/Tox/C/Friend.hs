@@ -1,4 +1,5 @@
--- | Manage friends, query friend profile data and send messages or packets.
+-- | Friends: adding and removing friends, friend details, messages, and
+-- packets.
 module Network.Tox.C.Friend
     ( toxFriendAdd
     , toxFriendAddNorequest
@@ -135,11 +136,11 @@ toxFriendGetLastOnline
 toxFriendGetLastOnline (Tox tox) (FriendNumber friendNumber) =
     callErrFun $ Raw.tox_friend_get_last_online tox friendNumber
 
--- | Write the name of the friend designated by the given friend number to a
--- byte array.
+-- | Write the name of the friend designated by the given friend number into
+-- @name@, which is @name_size@ bytes long.
 --
--- The data written to @name@ is equal to the data received by the last
--- @friend_name@ callback.
+-- tox_friend_get_name_size says how many bytes that takes. The name is the
+-- one the last @friend_name@ callback gave. NULL is a buffer of size 0.
 toxFriendGetName :: Tox -> FriendNumber -> IO (Either ErrFriendQuery ByteString)
 toxFriendGetName (Tox tox) (FriendNumber friendNumber) =
     getSizedErr
@@ -147,10 +148,11 @@ toxFriendGetName (Tox tox) (FriendNumber friendNumber) =
         (Raw.tox_friend_get_name tox friendNumber)
 
 -- | Write the status message of the friend designated by the given friend
--- number to a byte array.
+-- number into @status_message@, which is @status_message_size@ bytes long.
 --
--- The data written to @status_message@ is equal to the data received by the
--- last @friend_status_message@ callback.
+-- tox_friend_get_status_message_size says how many bytes that takes. The
+-- status message is the one the last @friend_status_message@ callback gave.
+-- NULL is a buffer of size 0.
 toxFriendGetStatusMessage
     :: Tox -> FriendNumber -> IO (Either ErrFriendQuery ByteString)
 toxFriendGetStatusMessage (Tox tox) (FriendNumber friendNumber) =
@@ -212,7 +214,7 @@ toxFriendGetTyping (Tox tox) (FriendNumber friendNumber) =
 -- received, the triggered @friend_read_receipt@ event will be passed this
 -- message ID.
 --
--- Message IDs are unique per friend. The first message ID is 0. Message IDs
+-- Message IDs are unique per friend. The first message ID is 1. Message IDs
 -- are incremented by 1 each time a message is sent. If UINT32_MAX messages
 -- were sent, the next message ID is 0.
 --
@@ -238,7 +240,7 @@ toxFriendSendMessage (Tox tox) (FriendNumber friendNumber) type' message =
 -- | Send a custom lossy packet to a friend.
 --
 -- The first byte of data must be in the range 192-254. Maximum length of a
--- custom packet is 'Network.Tox.C.Constants.toxMaxCustomPacketSize'.
+-- custom packet is 'Network.Tox.C.Constants.toxMaxCustomPacketLength'.
 --
 -- Lossy packets behave like UDP packets, meaning they might never reach the
 -- other side or might arrive more than once (if someone is messing with the
@@ -261,7 +263,7 @@ toxFriendSendLossyPacket (Tox tox) (FriendNumber friendNumber) data' =
 --
 -- The first byte of data must be either 69 or in the range 160-191. Maximum
 -- length of a custom packet is
--- 'Network.Tox.C.Constants.toxMaxCustomPacketSize'.
+-- 'Network.Tox.C.Constants.toxMaxCustomPacketLength'.
 --
 -- Lossless packet behaviour is comparable to TCP (reliability, arrive in
 -- order) but with packets instead of a stream.

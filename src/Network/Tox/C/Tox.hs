@@ -1,4 +1,4 @@
--- | Manage a Tox instance address, profile, network connections and save data.
+-- | Tox instance: own address, name, status, connections, and save data.
 module Network.Tox.C.Tox
     ( toxSelfSetTyping
     , toxVersionIsCompatible
@@ -56,7 +56,11 @@ toxVersionIsCompatible :: Word32 -> Word32 -> Word32 -> IO Bool
 toxVersionIsCompatible major minor patch =
     toBool <$> Raw.tox_version_is_compatible major minor patch
 
--- | Store all information associated with the Tox instance to a byte array.
+-- | Store all information associated with the Tox instance in @savedata@, which
+-- is @savedata_size@ bytes long.
+--
+-- tox_get_savedata_size says how many bytes that takes. NULL is a buffer of
+-- size 0.
 toxGetSavedata :: Tox -> IO ByteString
 toxGetSavedata (Tox tox) =
     getSized (Raw.tox_get_savedata_size tox) (Raw.tox_get_savedata tox)
@@ -160,10 +164,11 @@ toxSelfSetName (Tox tox) name =
     withBytesLen name $ \namePtr nameLen ->
         callErrFun_ $ Raw.tox_self_set_name tox namePtr nameLen
 
--- | Write the nickname set by 'toxSelfSetName' to a byte array.
+-- | Write the nickname set by 'toxSelfSetName' into @name@, which is
+-- @name_size@ bytes long.
 --
--- If no nickname was set before calling this function, the name is empty, and
--- this function has no effect.
+-- tox_self_get_name_size says how many bytes that takes. If no nickname was
+-- set, the name is empty. NULL is a buffer of size 0.
 toxSelfGetName :: Tox -> IO ByteString
 toxSelfGetName (Tox tox) =
     getSized (Raw.tox_self_get_name_size tox) (Raw.tox_self_get_name tox)
@@ -181,10 +186,11 @@ toxSelfSetStatusMessage (Tox tox) statusMessage =
             Raw.tox_self_set_status_message tox statusMessagePtr
                 statusMessageLen
 
--- | Write the status message set by 'toxSelfSetStatusMessage' to a byte array.
+-- | Write the status message set by 'toxSelfSetStatusMessage' into
+-- @status_message@, which is @status_message_size@ bytes long.
 --
--- If no status message was set before calling this function, the status is
--- empty, and this function has no effect.
+-- tox_self_get_status_message_size says how many bytes that takes. If no
+-- status message was set, it is empty. NULL is a buffer of size 0.
 toxSelfGetStatusMessage :: Tox -> IO ByteString
 toxSelfGetStatusMessage (Tox tox) =
     getSized
@@ -197,11 +203,15 @@ toxSelfGetStatusMessage (Tox tox) =
 toxSelfSetStatus :: Tox -> UserStatus -> IO ()
 toxSelfSetStatus (Tox tox) status = Raw.tox_self_set_status tox (toCEnum status)
 
--- | Return the client user status.
+-- | Returns the client's user status.
 toxSelfGetStatus :: Tox -> IO UserStatus
 toxSelfGetStatus (Tox tox) = fromCEnum <$> Raw.tox_self_get_status tox
 
--- | Copy a list of valid friend numbers into an array.
+-- | Copy the valid friend numbers into @friend_list@, which has room for
+-- @friend_list_count@ of them.
+--
+-- tox_self_get_friend_list_size says how many there are. NULL has room for
+-- none.
 toxSelfGetFriendList :: Tox -> IO [FriendNumber]
 toxSelfGetFriendList (Tox tox) =
     map FriendNumber

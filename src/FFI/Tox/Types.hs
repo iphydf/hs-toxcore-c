@@ -1,4 +1,4 @@
--- | The C types the raw bindings share: opaque handles and callbacks.
+-- | C types shared by the raw bindings: opaque handles and callbacks.
 module FFI.Tox.Types where
 
 import           Data.Int         (Int16, Int32)
@@ -137,6 +137,9 @@ type EventsPtr = Ptr EventsStruct
 data IterateOptionsStruct
 type IterateOptionsPtr = Ptr IterateOptionsStruct
 
+data MachineStruct
+type MachinePtr = Ptr MachineStruct
+
 data OptionsStruct
 type OptionsPtr = Ptr OptionsStruct
 
@@ -213,12 +216,12 @@ foreign import ccall "wrapper" wrapConferenceConnectedCb
     :: ConferenceConnectedCb -> IO (FunPtr ConferenceConnectedCb)
 
 type ConferenceInviteCb =
-    ToxPtr -> Word32 -> CInt -> Ptr Word8 -> Ptr () -> IO ()
+    ToxPtr -> Word32 -> CInt -> Ptr Word8 -> CSize -> Ptr () -> IO ()
 foreign import ccall "wrapper" wrapConferenceInviteCb
     :: ConferenceInviteCb -> IO (FunPtr ConferenceInviteCb)
 
 type ConferenceMessageCb =
-    ToxPtr -> Word32 -> Word32 -> CInt -> Ptr Word8 -> Ptr () -> IO ()
+    ToxPtr -> Word32 -> Word32 -> CInt -> Ptr Word8 -> CSize -> Ptr () -> IO ()
 foreign import ccall "wrapper" wrapConferenceMessageCb
     :: ConferenceMessageCb -> IO (FunPtr ConferenceMessageCb)
 
@@ -227,12 +230,12 @@ foreign import ccall "wrapper" wrapConferencePeerListChangedCb
     :: ConferencePeerListChangedCb -> IO (FunPtr ConferencePeerListChangedCb)
 
 type ConferencePeerNameCb =
-    ToxPtr -> Word32 -> Word32 -> Ptr Word8 -> Ptr () -> IO ()
+    ToxPtr -> Word32 -> Word32 -> Ptr Word8 -> CSize -> Ptr () -> IO ()
 foreign import ccall "wrapper" wrapConferencePeerNameCb
     :: ConferencePeerNameCb -> IO (FunPtr ConferencePeerNameCb)
 
 type ConferenceTitleCb =
-    ToxPtr -> Word32 -> Word32 -> Ptr Word8 -> Ptr () -> IO ()
+    ToxPtr -> Word32 -> Word32 -> Ptr Word8 -> CSize -> Ptr () -> IO ()
 foreign import ccall "wrapper" wrapConferenceTitleCb
     :: ConferenceTitleCb -> IO (FunPtr ConferenceTitleCb)
 
@@ -248,13 +251,21 @@ type FileRecvCb =
     -> Word32
     -> Word64
     -> Ptr Word8
+    -> CSize
     -> Ptr ()
     -> IO ()
 foreign import ccall "wrapper" wrapFileRecvCb
     :: FileRecvCb -> IO (FunPtr FileRecvCb)
 
 type FileRecvChunkCb =
-    ToxPtr -> Word32 -> Word32 -> Word64 -> Ptr Word8 -> Ptr () -> IO ()
+    ToxPtr
+    -> Word32
+    -> Word32
+    -> Word64
+    -> Ptr Word8
+    -> CSize
+    -> Ptr ()
+    -> IO ()
 foreign import ccall "wrapper" wrapFileRecvChunkCb
     :: FileRecvChunkCb -> IO (FunPtr FileRecvChunkCb)
 
@@ -266,19 +277,22 @@ type FriendConnectionStatusCb = ToxPtr -> Word32 -> CInt -> Ptr () -> IO ()
 foreign import ccall "wrapper" wrapFriendConnectionStatusCb
     :: FriendConnectionStatusCb -> IO (FunPtr FriendConnectionStatusCb)
 
-type FriendLosslessPacketCb = ToxPtr -> Word32 -> Ptr Word8 -> Ptr () -> IO ()
+type FriendLosslessPacketCb =
+    ToxPtr -> Word32 -> Ptr Word8 -> CSize -> Ptr () -> IO ()
 foreign import ccall "wrapper" wrapFriendLosslessPacketCb
     :: FriendLosslessPacketCb -> IO (FunPtr FriendLosslessPacketCb)
 
-type FriendLossyPacketCb = ToxPtr -> Word32 -> Ptr Word8 -> Ptr () -> IO ()
+type FriendLossyPacketCb =
+    ToxPtr -> Word32 -> Ptr Word8 -> CSize -> Ptr () -> IO ()
 foreign import ccall "wrapper" wrapFriendLossyPacketCb
     :: FriendLossyPacketCb -> IO (FunPtr FriendLossyPacketCb)
 
-type FriendMessageCb = ToxPtr -> Word32 -> CInt -> Ptr Word8 -> Ptr () -> IO ()
+type FriendMessageCb =
+    ToxPtr -> Word32 -> CInt -> Ptr Word8 -> CSize -> Ptr () -> IO ()
 foreign import ccall "wrapper" wrapFriendMessageCb
     :: FriendMessageCb -> IO (FunPtr FriendMessageCb)
 
-type FriendNameCb = ToxPtr -> Word32 -> Ptr Word8 -> Ptr () -> IO ()
+type FriendNameCb = ToxPtr -> Word32 -> Ptr Word8 -> CSize -> Ptr () -> IO ()
 foreign import ccall "wrapper" wrapFriendNameCb
     :: FriendNameCb -> IO (FunPtr FriendNameCb)
 
@@ -286,7 +300,8 @@ type FriendReadReceiptCb = ToxPtr -> Word32 -> Word32 -> Ptr () -> IO ()
 foreign import ccall "wrapper" wrapFriendReadReceiptCb
     :: FriendReadReceiptCb -> IO (FunPtr FriendReadReceiptCb)
 
-type FriendRequestCb = ToxPtr -> Ptr Word8 -> Ptr Word8 -> Ptr () -> IO ()
+type FriendRequestCb =
+    ToxPtr -> Ptr Word8 -> Ptr Word8 -> CSize -> Ptr () -> IO ()
 foreign import ccall "wrapper" wrapFriendRequestCb
     :: FriendRequestCb -> IO (FunPtr FriendRequestCb)
 
@@ -294,7 +309,8 @@ type FriendStatusCb = ToxPtr -> Word32 -> CInt -> Ptr () -> IO ()
 foreign import ccall "wrapper" wrapFriendStatusCb
     :: FriendStatusCb -> IO (FunPtr FriendStatusCb)
 
-type FriendStatusMessageCb = ToxPtr -> Word32 -> Ptr Word8 -> Ptr () -> IO ()
+type FriendStatusMessageCb =
+    ToxPtr -> Word32 -> Ptr Word8 -> CSize -> Ptr () -> IO ()
 foreign import ccall "wrapper" wrapFriendStatusMessageCb
     :: FriendStatusMessageCb -> IO (FunPtr FriendStatusMessageCb)
 
@@ -303,17 +319,24 @@ foreign import ccall "wrapper" wrapFriendTypingCb
     :: FriendTypingCb -> IO (FunPtr FriendTypingCb)
 
 type GroupCustomPacketCb =
-    ToxPtr -> Word32 -> Word32 -> Ptr Word8 -> Ptr () -> IO ()
+    ToxPtr -> Word32 -> Word32 -> Ptr Word8 -> CSize -> Ptr () -> IO ()
 foreign import ccall "wrapper" wrapGroupCustomPacketCb
     :: GroupCustomPacketCb -> IO (FunPtr GroupCustomPacketCb)
 
 type GroupCustomPrivatePacketCb =
-    ToxPtr -> Word32 -> Word32 -> Ptr Word8 -> Ptr () -> IO ()
+    ToxPtr -> Word32 -> Word32 -> Ptr Word8 -> CSize -> Ptr () -> IO ()
 foreign import ccall "wrapper" wrapGroupCustomPrivatePacketCb
     :: GroupCustomPrivatePacketCb -> IO (FunPtr GroupCustomPrivatePacketCb)
 
 type GroupInviteCb =
-    ToxPtr -> Word32 -> Ptr Word8 -> Ptr Word8 -> Ptr () -> IO ()
+    ToxPtr
+    -> Word32
+    -> Ptr Word8
+    -> CSize
+    -> Ptr Word8
+    -> CSize
+    -> Ptr ()
+    -> IO ()
 foreign import ccall "wrapper" wrapGroupInviteCb
     :: GroupInviteCb -> IO (FunPtr GroupInviteCb)
 
@@ -322,7 +345,15 @@ foreign import ccall "wrapper" wrapGroupJoinFailCb
     :: GroupJoinFailCb -> IO (FunPtr GroupJoinFailCb)
 
 type GroupMessageCb =
-    ToxPtr -> Word32 -> Word32 -> CInt -> Ptr Word8 -> Word32 -> Ptr () -> IO ()
+    ToxPtr
+    -> Word32
+    -> Word32
+    -> CInt
+    -> Ptr Word8
+    -> CSize
+    -> Word32
+    -> Ptr ()
+    -> IO ()
 foreign import ccall "wrapper" wrapGroupMessageCb
     :: GroupMessageCb -> IO (FunPtr GroupMessageCb)
 
@@ -331,7 +362,7 @@ type GroupModerationCb =
 foreign import ccall "wrapper" wrapGroupModerationCb
     :: GroupModerationCb -> IO (FunPtr GroupModerationCb)
 
-type GroupPasswordCb = ToxPtr -> Word32 -> Ptr Word8 -> Ptr () -> IO ()
+type GroupPasswordCb = ToxPtr -> Word32 -> Ptr Word8 -> CSize -> Ptr () -> IO ()
 foreign import ccall "wrapper" wrapGroupPasswordCb
     :: GroupPasswordCb -> IO (FunPtr GroupPasswordCb)
 
@@ -341,7 +372,9 @@ type GroupPeerExitCb =
     -> Word32
     -> CInt
     -> Ptr Word8
+    -> CSize
     -> Ptr Word8
+    -> CSize
     -> Ptr ()
     -> IO ()
 foreign import ccall "wrapper" wrapGroupPeerExitCb
@@ -356,7 +389,7 @@ foreign import ccall "wrapper" wrapGroupPeerLimitCb
     :: GroupPeerLimitCb -> IO (FunPtr GroupPeerLimitCb)
 
 type GroupPeerNameCb =
-    ToxPtr -> Word32 -> Word32 -> Ptr Word8 -> Ptr () -> IO ()
+    ToxPtr -> Word32 -> Word32 -> Ptr Word8 -> CSize -> Ptr () -> IO ()
 foreign import ccall "wrapper" wrapGroupPeerNameCb
     :: GroupPeerNameCb -> IO (FunPtr GroupPeerNameCb)
 
@@ -369,7 +402,15 @@ foreign import ccall "wrapper" wrapGroupPrivacyStateCb
     :: GroupPrivacyStateCb -> IO (FunPtr GroupPrivacyStateCb)
 
 type GroupPrivateMessageCb =
-    ToxPtr -> Word32 -> Word32 -> CInt -> Ptr Word8 -> Word32 -> Ptr () -> IO ()
+    ToxPtr
+    -> Word32
+    -> Word32
+    -> CInt
+    -> Ptr Word8
+    -> CSize
+    -> Word32
+    -> Ptr ()
+    -> IO ()
 foreign import ccall "wrapper" wrapGroupPrivateMessageCb
     :: GroupPrivateMessageCb -> IO (FunPtr GroupPrivateMessageCb)
 
@@ -377,7 +418,8 @@ type GroupSelfJoinCb = ToxPtr -> Word32 -> Ptr () -> IO ()
 foreign import ccall "wrapper" wrapGroupSelfJoinCb
     :: GroupSelfJoinCb -> IO (FunPtr GroupSelfJoinCb)
 
-type GroupTopicCb = ToxPtr -> Word32 -> Word32 -> Ptr Word8 -> Ptr () -> IO ()
+type GroupTopicCb =
+    ToxPtr -> Word32 -> Word32 -> Ptr Word8 -> CSize -> Ptr () -> IO ()
 foreign import ccall "wrapper" wrapGroupTopicCb
     :: GroupTopicCb -> IO (FunPtr GroupTopicCb)
 
@@ -389,9 +431,31 @@ type GroupVoiceStateCb = ToxPtr -> Word32 -> CInt -> Ptr () -> IO ()
 foreign import ccall "wrapper" wrapGroupVoiceStateCb
     :: GroupVoiceStateCb -> IO (FunPtr GroupVoiceStateCb)
 
-type LogCb =
+type MachineCloseCb = Word32 -> Ptr () -> IO ()
+foreign import ccall "wrapper" wrapMachineCloseCb
+    :: MachineCloseCb -> IO (FunPtr MachineCloseCb)
+
+type MachineOpenCb = Word32 -> Ptr Word8 -> Word16 -> Ptr () -> IO ()
+foreign import ccall "wrapper" wrapMachineOpenCb
+    :: MachineOpenCb -> IO (FunPtr MachineOpenCb)
+
+type MachineRandomCb = Ptr Word8 -> Word32 -> Ptr () -> IO ()
+foreign import ccall "wrapper" wrapMachineRandomCb
+    :: MachineRandomCb -> IO (FunPtr MachineRandomCb)
+
+type MachineSendCb =
+    Ptr Word8 -> Word16 -> Ptr Word8 -> Word32 -> Ptr () -> IO ()
+foreign import ccall "wrapper" wrapMachineSendCb
+    :: MachineSendCb -> IO (FunPtr MachineSendCb)
+
+type MachineWriteCb = Word32 -> Ptr Word8 -> Word32 -> Ptr () -> IO ()
+foreign import ccall "wrapper" wrapMachineWriteCb
+    :: MachineWriteCb -> IO (FunPtr MachineWriteCb)
+
+type OptionsLogCb =
     ToxPtr -> CInt -> CString -> Word32 -> CString -> CString -> Ptr () -> IO ()
-foreign import ccall "wrapper" wrapLogCb :: LogCb -> IO (FunPtr LogCb)
+foreign import ccall "wrapper" wrapOptionsLogCb
+    :: OptionsLogCb -> IO (FunPtr OptionsLogCb)
 
 type SelfConnectionStatusCb = ToxPtr -> CInt -> Ptr () -> IO ()
 foreign import ccall "wrapper" wrapSelfConnectionStatusCb
@@ -408,7 +472,6 @@ data {-# CTYPE "tox/tox.h" "Tox_Err_Conference_Title" #-} CErrConferenceTitle
 data {-# CTYPE "tox/tox.h" "Tox_Err_Conference_Get_Type" #-} CErrConferenceGetType
 data {-# CTYPE "tox/tox.h" "Tox_Err_Conference_By_Id" #-} CErrConferenceById
 data {-# CTYPE "tox/tox_events.h" "Tox_Err_Events_Iterate" #-} CErrEventsIterate
-data {-# CTYPE "tox/tox_events.h" "Tox_Err_Events_Get_Bytes" #-} CErrEventsGetBytes
 data {-# CTYPE "tox/tox.h" "Tox_Err_File_Control" #-} CErrFileControl
 data {-# CTYPE "tox/tox.h" "Tox_Err_File_Seek" #-} CErrFileSeek
 data {-# CTYPE "tox/tox.h" "Tox_Err_File_Get" #-} CErrFileGet
@@ -450,12 +513,12 @@ data {-# CTYPE "tox/tox.h" "Tox_Err_Group_Set_Ignore" #-} CErrGroupSetIgnore
 data {-# CTYPE "tox/tox.h" "Tox_Err_Group_Set_Role" #-} CErrGroupSetRole
 data {-# CTYPE "tox/tox.h" "Tox_Err_Group_Kick_Peer" #-} CErrGroupKickPeer
 data {-# CTYPE "tox/tox.h" "Tox_Err_Group_Peer_Query" #-} CErrGroupPeerQuery
+data {-# CTYPE "tox/tox.h" "Tox_Err_New" #-} CErrNew
 data {-# CTYPE "tox/tox_options.h" "Tox_Err_Options_New" #-} CErrOptionsNew
 data {-# CTYPE "tox/toxencryptsave.h" "Tox_Err_Encryption" #-} CErrEncryption
 data {-# CTYPE "tox/toxencryptsave.h" "Tox_Err_Decryption" #-} CErrDecryption
 data {-# CTYPE "tox/toxencryptsave.h" "Tox_Err_Key_Derivation" #-} CErrKeyDerivation
 data {-# CTYPE "tox/toxencryptsave.h" "Tox_Err_Get_Salt" #-} CErrGetSalt
-data {-# CTYPE "tox/tox.h" "Tox_Err_New" #-} CErrNew
 data {-# CTYPE "tox/tox.h" "Tox_Err_Bootstrap" #-} CErrBootstrap
 data {-# CTYPE "tox/tox.h" "Tox_Err_Set_Info" #-} CErrSetInfo
 data {-# CTYPE "tox/tox.h" "Tox_Err_Get_Port" #-} CErrGetPort

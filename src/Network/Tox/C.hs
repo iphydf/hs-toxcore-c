@@ -3,6 +3,7 @@ module Network.Tox.C
     ( module Network.Tox.C.Constants
     , module Network.Tox.C.Types
     , module Network.Tox.C.Lifecycle
+    , module Network.Tox.C.Machine
     , module Network.Tox.C.Conference
     , module Network.Tox.C.File
     , module Network.Tox.C.Friend
@@ -25,6 +26,7 @@ import           Network.Tox.C.File
 import           Network.Tox.C.Friend
 import           Network.Tox.C.Group
 import           Network.Tox.C.Lifecycle
+import           Network.Tox.C.Machine
 import           Network.Tox.C.Marshal     (FixedBytes (fixedSize, toBytes),
                                             fromBytes)
 import           Network.Tox.C.Options

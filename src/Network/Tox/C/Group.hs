@@ -1,4 +1,4 @@
--- | Group chat and peer operations.
+-- | Group chats and their peers.
 module Network.Tox.C.Group
     ( toxGroupNew
     , toxGroupJoin
@@ -194,10 +194,11 @@ toxGroupSelfSetName (Tox tox) (GroupNumber groupNumber) name =
         callErrFun_ $
             Raw.tox_group_self_set_name tox groupNumber namePtr nameLen
 
--- | Write the nickname set by 'toxGroupSelfSetName' to a byte array.
+-- | Write the nickname set by 'toxGroupSelfSetName' into @name@, which is
+-- @name_size@ bytes long.
 --
--- If no nickname was set before calling this function, the name is empty, and
--- this function has no effect.
+-- tox_group_self_get_name_size says how many bytes that takes. NULL is a
+-- buffer of size 0.
 toxGroupSelfGetName
     :: Tox -> GroupNumber -> IO (Either ErrGroupSelfQuery ByteString)
 toxGroupSelfGetName (Tox tox) (GroupNumber groupNumber) =
@@ -261,10 +262,11 @@ toxGroupSetTopic (Tox tox) (GroupNumber groupNumber) topic =
     withBytesLen topic $ \topicPtr topicLen ->
         callErrFun_ $ Raw.tox_group_set_topic tox groupNumber topicPtr topicLen
 
--- | Write the topic designated by the given group number to a byte array.
+-- | Write the topic designated by the given group number into @topic@, which is
+-- @topic_size@ bytes long.
 --
--- The data written to @topic@ is equal to the data received by the last
--- @group_topic@ callback.
+-- tox_group_get_topic_size says how many bytes that takes. The topic is the
+-- one the last @group_topic@ callback gave. NULL is a buffer of size 0.
 toxGroupGetTopic
     :: Tox -> GroupNumber -> IO (Either ErrGroupStateQuery ByteString)
 toxGroupGetTopic (Tox tox) (GroupNumber groupNumber) =
@@ -272,8 +274,11 @@ toxGroupGetTopic (Tox tox) (GroupNumber groupNumber) =
         (Raw.tox_group_get_topic_size tox groupNumber)
         (Raw.tox_group_get_topic tox groupNumber)
 
--- | Write the name of the group designated by the given group number to a byte
--- array.
+-- | Write the name of the group designated by the given group number into
+-- @name@, which is @name_size@ bytes long.
+--
+-- tox_group_get_name_size says how many bytes that takes. NULL is a buffer of
+-- size 0.
 toxGroupGetName
     :: Tox -> GroupNumber -> IO (Either ErrGroupStateQuery ByteString)
 toxGroupGetName (Tox tox) (GroupNumber groupNumber) =
@@ -354,11 +359,12 @@ toxGroupGetPeerLimit
 toxGroupGetPeerLimit (Tox tox) (GroupNumber groupNumber) =
     callErrFun $ Raw.tox_group_get_peer_limit tox groupNumber
 
--- | Write the password for the group designated by the given group number to a
--- byte array.
+-- | Write the password for the group designated by the given group number into
+-- @password@, which is @password_size@ bytes long.
 --
--- The data received is equal to the data received by the last
--- @group_password@ callback.
+-- tox_group_get_password_size says how many bytes that takes. The password is
+-- the one the last @group_password@ callback gave. NULL is a buffer of size
+-- 0.
 --
 -- See the @Group chat Founder controls@ section for the respective set
 -- function.
@@ -445,7 +451,7 @@ toxGroupSendPrivateMessage (Tox tox) (GroupNumber groupNumber)
 -- recommended that you use lossless packets.
 --
 -- The message length may not exceed
--- 'Network.Tox.C.Constants.toxMaxCustomPacketSize'. Larger packets must be
+-- 'Network.Tox.C.Constants.toxMaxCustomPacketLength'. Larger packets must be
 -- split by the client and sent as separate packets. Other clients can then
 -- reassemble the fragments. Packets may not be empty.
 --
@@ -485,7 +491,7 @@ toxGroupSendCustomPacket (Tox tox) (GroupNumber groupNumber) lossless data' =
 -- recommended that you use lossless packets.
 --
 -- The packet length may not exceed
--- 'Network.Tox.C.Constants.toxMaxCustomPacketSize'. Larger packets must be
+-- 'Network.Tox.C.Constants.toxMaxCustomPacketLength'. Larger packets must be
 -- split by the client and sent as separate packets. Other clients can then
 -- reassemble the fragments. Packets may not be empty.
 --
@@ -529,6 +535,7 @@ toxGroupInviteFriend (Tox tox) (GroupNumber groupNumber)
 
 -- | Accept an invite to a group chat that the client previously received from a
 -- friend. The invite is only valid while the inviter is present in the group.
+-- If we're already in the group, this returns its group number.
 --
 -- * @inviteData@: The invite data received from the @group_invite@ event.
 -- * @name@: The name of the peer joining the group.
@@ -665,20 +672,21 @@ toxGroupSetIgnore (Tox tox) (GroupNumber groupNumber)
     callErrFun_ $
         Raw.tox_group_set_ignore tox groupNumber peerNumber (fromBool ignore)
 
--- | Set the role for a peer.
+-- | Set a peer's role.
 --
--- This function removes the previous role and assigns the new role. It also
--- broadcasts a packet to the group to apply the change.
+-- This function will first remove the peer's previous role and then assign
+-- them a new role. It will also send a packet to the rest of the group,
+-- requesting that they perform the role reassignment.
 --
--- Founders may promote peers to Moderator. Founders and Moderators may set
--- peers to Observer or User. Moderators cannot change the role of other
--- Moderators or the Founder. No peer can be promoted to Founder.
+-- Only Founders may promote peers to the Moderator role, and only Founders
+-- and Moderators may set peers to the Observer or User role. Moderators may
+-- not set the role of other Moderators or the Founder. Peers may not be
+-- promoted to the Founder role.
 --
--- * @groupNumber@: Target group number.
---
--- * @peerNumber@: Target peer number.
---
--- * @role@: New peer role.
+-- * @groupNumber@: The group number of the group the in which you wish set
+--   the peer's role.
+-- * @peerNumber@: The number of the peer whose role you wish to set.
+-- * @role@: The role you wish to set the peer to.
 toxGroupSetRole
     :: Tox
     -> GroupNumber
@@ -707,13 +715,15 @@ toxGroupKickPeer (Tox tox) (GroupNumber groupNumber)
     (GroupPeerNumber peerNumber) =
     callErrFun_ $ Raw.tox_group_kick_peer tox groupNumber peerNumber
 
--- | Write the name of the specified peer to a byte array.
+-- | Write the name of the peer designated by the given ID into @name@, which is
+-- @name_size@ bytes long.
 --
--- The bytes written to @name@ match the last @group_peer_name@ callback.
+-- tox_group_peer_get_name_size says how many bytes that takes. The name is
+-- the one the last @group_peer_name@ callback gave. NULL is a buffer of size
+-- 0.
 --
--- * @groupNumber@: Group number to query.
---
--- * @peerNumber@: Peer number to query.
+-- * @groupNumber@: The group number of the group we wish to query.
+-- * @peerNumber@: The number of the peer whose name we wish to retrieve.
 toxGroupPeerGetName
     :: Tox
     -> GroupNumber
@@ -725,14 +735,14 @@ toxGroupPeerGetName (Tox tox) (GroupNumber groupNumber)
         (Raw.tox_group_peer_get_name_size tox groupNumber peerNumber)
         (Raw.tox_group_peer_get_name tox groupNumber peerNumber)
 
--- | Return the user status for a peer (away\/busy\/...). If the peer or group
--- number is invalid, the return value is unspecified.
+-- | Return the peer's user status (away\/busy\/...). If the ID or group number
+-- is invalid, the return value is unspecified.
 --
--- * @groupNumber@: Group number to query.
+-- * @groupNumber@: The group number of the group we wish to query.
+-- * @peerNumber@: The number of the peer whose status we wish to query.
 --
--- * @peerNumber@: Peer number to query.
---
--- The returned status matches the last @group_peer_status@ callback.
+-- The status returned is equal to the last status received through the
+-- @group_peer_status@ callback.
 toxGroupPeerGetStatus
     :: Tox
     -> GroupNumber
@@ -744,14 +754,14 @@ toxGroupPeerGetStatus (Tox tox) (GroupNumber groupNumber)
         <$> callErrFun
             (Raw.tox_group_peer_get_status tox groupNumber peerNumber)
 
--- | Return the role for a peer (user\/moderator\/founder...). If the peer or
--- group number is invalid, the return value is unspecified.
+-- | Return the peer's role (user\/moderator\/founder...). If the ID or group
+-- number is invalid, the return value is unspecified.
 --
--- * @groupNumber@: Group number to query.
+-- * @groupNumber@: The group number of the group we wish to query.
+-- * @peerNumber@: The number of the peer whose role we wish to query.
 --
--- * @peerNumber@: Peer number to query.
---
--- The returned role matches the last @group_moderation@ callback.
+-- The role returned is equal to the last role received through the
+-- @group_moderation@ callback.
 toxGroupPeerGetRole
     :: Tox
     -> GroupNumber
@@ -762,14 +772,15 @@ toxGroupPeerGetRole (Tox tox) (GroupNumber groupNumber)
     fmap fromCEnum
         <$> callErrFun (Raw.tox_group_peer_get_role tox groupNumber peerNumber)
 
--- | Return the connection type established with a peer.
+-- | Return the type of connection we have established with a peer.
 --
--- If @peer_number@ refers to ourself, the result shows whether we can connect
--- over UDP or only TCP.
+-- If @peer_number@ designates ourself, the return value indicates whether
+-- we're capable of making UDP connections with other peers, or are limited to
+-- TCP connections.
 --
--- * @groupNumber@: Group number to query.
---
--- * @peerNumber@: Peer number to query.
+-- * @groupNumber@: The group number of the group we wish to query.
+-- * @peerNumber@: The number of the peer whose connection status we wish to
+--   query.
 toxGroupPeerGetConnectionStatus
     :: Tox
     -> GroupNumber
@@ -782,19 +793,20 @@ toxGroupPeerGetConnectionStatus (Tox tox) (GroupNumber groupNumber)
             (Raw.tox_group_peer_get_connection_status tox groupNumber
                 peerNumber)
 
--- | Write the group public key for the specified peer and group to
--- @public_key@.
+-- | Write the group public key with the designated peer_number for the
+-- designated group number to public_key.
 --
--- This key stays tied to that peer until an explicit group exit and uniquely
--- identifies the peer across restarts.
+-- This key will be permanently tied to a particular peer until they
+-- explicitly leave the group and is the only way to reliably identify the
+-- same peer across client restarts.
 --
--- @public_key@ must be at least
--- 'Network.Tox.C.Constants.toxGroupPeerPublicKeySize' bytes. Passing NULL does
--- nothing.
+-- @public_key@ should have room for at least
+-- 'Network.Tox.C.Constants.toxGroupPeerPublicKeySize' bytes. If @public_key@
+-- is NULL this function has no effect.
 --
--- * @groupNumber@: Group number to query.
---
--- * @peerNumber@: Peer number to query.
+-- * @groupNumber@: The group number of the group we wish to query.
+-- * @peerNumber@: The number of the peer whose public key we wish to
+--   retrieve.
 toxGroupPeerGetPublicKey
     :: Tox
     -> GroupNumber
@@ -805,10 +817,11 @@ toxGroupPeerGetPublicKey (Tox tox) (GroupNumber groupNumber)
     getFixedBytesErr $
         Raw.tox_group_peer_get_public_key tox groupNumber peerNumber
 
--- | Copy a list of valid group numbers into the array group_list.
+-- | Copy the valid group numbers into @group_list@, which has room for
+-- @group_list_count@ of them.
 --
--- The array must be large enough to hold the number of groups returned by the
--- @tox_group_get_group_list_size@ function.
+-- tox_group_get_group_list_size says how many there are. NULL has room for
+-- none.
 toxGroupGetGroupList :: Tox -> IO [GroupNumber]
 toxGroupGetGroupList (Tox tox) =
     map GroupNumber

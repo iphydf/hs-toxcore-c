@@ -56,13 +56,14 @@ import           Foreign.Marshal.Utils (toBool)
 import           Foreign.Ptr           (nullPtr)
 import           Network.Tox.C.Marshal (iterateList, peekFixedBytes,
                                         peekSizedBytes, peekSizedString)
-import           Network.Tox.C.Types   (ConferenceNumber (..),
+import           Network.Tox.C.Types   (ConferenceId, ConferenceNumber (..),
                                         ConferencePeerNumber (..),
                                         ConferenceType, Connection,
                                         ErrEventsIterate, EventType (..),
                                         FileControl, FileKind (..),
-                                        FileNumber (..), FriendMessageId (..),
-                                        FriendNumber (..), GroupExitType,
+                                        FileNumber (..), FileSerial (..),
+                                        FriendMessageId (..), FriendNumber (..),
+                                        GroupChatId, GroupExitType,
                                         GroupJoinFail (..), GroupMessageId (..),
                                         GroupModEvent, GroupNumber (..),
                                         GroupPeerNumber (..),
@@ -72,7 +73,7 @@ import           Network.Tox.C.Types   (ConferenceNumber (..),
                                         Port (..), PublicKey, Tox (..),
                                         UserStatus)
 
--- | Tox event union matching the C callback types.
+-- | An event, matching the callback that would have reported it.
 data Event
     = SelfConnectionStatus EventSelfConnectionStatus
     | FriendRequest EventFriendRequest
@@ -147,18 +148,21 @@ data EventFriendRequest = EventFriendRequest
 
 -- | Pass NULL to unset.
 --
--- This event fires when a friend connects or disconnects.
+-- This event is triggered when a friend goes offline after having been
+-- online, or when a friend goes online.
 --
--- Adding a friend does not trigger this callback. Newly added friends start
--- with an offline connection status.
+-- This callback is not called when adding friends. It is assumed that when
+-- adding friends, their connection status is initially offline.
 --
--- * @friendConnectionStatusFriendNumber@: Friend number for this status change.
---
--- * @friendConnectionStatus@: Result of calling
--- 'Network.Tox.C.Friend.toxFriendGetConnectionStatus' on @friend_number@.
+-- * @friendConnectionStatusFriendNumber@: The friend number of the friend
+--   whose connection status changed.
+-- * @friendConnectionStatus@: The result of calling
+--   'Network.Tox.C.Friend.toxFriendGetConnectionStatus' on the passed
+--   friend_number.
 data EventFriendConnectionStatus = EventFriendConnectionStatus
-    { friendConnectionStatusFriendNumber :: FriendNumber
-    , friendConnectionStatus             :: Connection
+    { friendConnectionStatusFriendNumber    :: FriendNumber
+    , friendConnectionStatusFriendPublicKey :: PublicKey
+    , friendConnectionStatus                :: Connection
     }
     deriving (Eq, Show)
 
@@ -172,8 +176,9 @@ data EventFriendConnectionStatus = EventFriendConnectionStatus
 -- * @friendLossyPacketData@: A byte array containing the received packet
 --   data.
 data EventFriendLossyPacket = EventFriendLossyPacket
-    { friendLossyPacketFriendNumber :: FriendNumber
-    , friendLossyPacketData         :: ByteString
+    { friendLossyPacketFriendNumber    :: FriendNumber
+    , friendLossyPacketFriendPublicKey :: PublicKey
+    , friendLossyPacketData            :: ByteString
     }
     deriving (Eq, Show)
 
@@ -184,50 +189,55 @@ data EventFriendLossyPacket = EventFriendLossyPacket
 -- * @friendLosslessPacketData@: A byte array containing the received packet
 --   data.
 data EventFriendLosslessPacket = EventFriendLosslessPacket
-    { friendLosslessPacketFriendNumber :: FriendNumber
-    , friendLosslessPacketData         :: ByteString
+    { friendLosslessPacketFriendNumber    :: FriendNumber
+    , friendLosslessPacketFriendPublicKey :: PublicKey
+    , friendLosslessPacketData            :: ByteString
     }
     deriving (Eq, Show)
 
 -- | Pass NULL to unset.
 --
--- This event fires when a friend changes name.
+-- This event is triggered when a friend changes their name.
 --
--- * @friendNameFriendNumber@: Friend number for this name change.
---
--- * @friendName@: Byte array matching the @name@ output of
--- 'Network.Tox.C.Friend.toxFriendGetName'.
+-- * @friendNameFriendNumber@: The friend number of the friend whose name
+--   changed.
+-- * @friendName@: A byte array containing the same data as
+--   'Network.Tox.C.Friend.toxFriendGetName' would write to its @name@
+--   parameter.
 data EventFriendName = EventFriendName
-    { friendNameFriendNumber :: FriendNumber
-    , friendName             :: ByteString
+    { friendNameFriendNumber    :: FriendNumber
+    , friendNameFriendPublicKey :: PublicKey
+    , friendName                :: ByteString
     }
     deriving (Eq, Show)
 
 -- | Pass NULL to unset.
 --
--- This event fires when a friend changes user status.
+-- This event is triggered when a friend changes their user status.
 --
--- * @friendStatusFriendNumber@: Friend number for this status change.
---
--- * @friendStatus@: New user status.
+-- * @friendStatusFriendNumber@: The friend number of the friend whose user
+--   status changed.
+-- * @friendStatus@: The new user status.
 data EventFriendStatus = EventFriendStatus
-    { friendStatusFriendNumber :: FriendNumber
-    , friendStatus             :: UserStatus
+    { friendStatusFriendNumber    :: FriendNumber
+    , friendStatusFriendPublicKey :: PublicKey
+    , friendStatus                :: UserStatus
     }
     deriving (Eq, Show)
 
 -- | Pass NULL to unset.
 --
--- This event fires when a friend changes status message.
+-- This event is triggered when a friend changes their status message.
 --
--- * @friendStatusMessageFriendNumber@: Friend number for this status message
--- change.
---
--- * @friendStatusMessage@: Byte array matching the @status_message@ output of
--- 'Network.Tox.C.Friend.toxFriendGetStatusMessage'.
+-- * @friendStatusMessageFriendNumber@: The friend number of the friend whose
+--   status message changed.
+-- * @friendStatusMessage@: A byte array containing the same data as
+--   'Network.Tox.C.Friend.toxFriendGetStatusMessage' would write to its
+--   @status_message@ parameter.
 data EventFriendStatusMessage = EventFriendStatusMessage
-    { friendStatusMessageFriendNumber :: FriendNumber
-    , friendStatusMessage             :: ByteString
+    { friendStatusMessageFriendNumber    :: FriendNumber
+    , friendStatusMessageFriendPublicKey :: PublicKey
+    , friendStatusMessage                :: ByteString
     }
     deriving (Eq, Show)
 
@@ -240,9 +250,10 @@ data EventFriendStatusMessage = EventFriendStatusMessage
 -- * @friendMessageType@: The type of the message (normal, action, ...).
 -- * @friendMessage@: The message data they sent.
 data EventFriendMessage = EventFriendMessage
-    { friendMessageFriendNumber :: FriendNumber
-    , friendMessageType         :: MessageType
-    , friendMessage             :: ByteString
+    { friendMessageFriendNumber    :: FriendNumber
+    , friendMessageFriendPublicKey :: PublicKey
+    , friendMessageType            :: MessageType
+    , friendMessage                :: ByteString
     }
     deriving (Eq, Show)
 
@@ -258,8 +269,9 @@ data EventFriendMessage = EventFriendMessage
 --   'Network.Tox.C.Friend.toxFriendSendMessage' corresponding to the message
 --   sent.
 data EventFriendReadReceipt = EventFriendReadReceipt
-    { friendReadReceiptFriendNumber :: FriendNumber
-    , friendReadReceiptMessageId    :: FriendMessageId
+    { friendReadReceiptFriendNumber    :: FriendNumber
+    , friendReadReceiptFriendPublicKey :: PublicKey
+    , friendReadReceiptMessageId       :: FriendMessageId
     }
     deriving (Eq, Show)
 
@@ -272,8 +284,9 @@ data EventFriendReadReceipt = EventFriendReadReceipt
 -- * @friendTyping@: The result of calling
 --   'Network.Tox.C.Friend.toxFriendGetTyping' on the passed friend_number.
 data EventFriendTyping = EventFriendTyping
-    { friendTypingFriendNumber :: FriendNumber
-    , friendTyping             :: Bool
+    { friendTypingFriendNumber    :: FriendNumber
+    , friendTypingFriendPublicKey :: PublicKey
+    , friendTyping                :: Bool
     }
     deriving (Eq, Show)
 
@@ -309,39 +322,42 @@ data EventFriendTyping = EventFriendTyping
 -- * @fileChunkRequestLength@: The number of bytes requested for the current
 --   chunk.
 data EventFileChunkRequest = EventFileChunkRequest
-    { fileChunkRequestFriendNumber :: FriendNumber
-    , fileChunkRequestFileNumber   :: FileNumber
-    , fileChunkRequestPosition     :: Word64
-    , fileChunkRequestLength       :: Int
+    { fileChunkRequestFriendNumber    :: FriendNumber
+    , fileChunkRequestFriendPublicKey :: PublicKey
+    , fileChunkRequestFileNumber      :: FileNumber
+    , fileChunkRequestFileSerial      :: FileSerial
+    , fileChunkRequestPosition        :: Word64
+    , fileChunkRequestLength          :: Int
     }
     deriving (Eq, Show)
 
 -- | Pass NULL to unset.
 --
--- This event fires when a file transfer request arrives.
+-- This event is triggered when a file transfer request is received.
 --
--- The client should allocate resources for the file transfer. Incoming
--- transfers start in the PAUSED state. After this callback returns, send
--- TOX_FILE_CONTROL_CANCEL first to reject the transfer or
--- TOX_FILE_CONTROL_RESUME to accept it.
+-- The client should acquire resources to be associated with the file
+-- transfer. Incoming file transfers start in the PAUSED state. After this
+-- callback returns, a transfer can be rejected by sending a
+-- TOX_FILE_CONTROL_CANCEL control command before any other control commands.
+-- It can be accepted by sending TOX_FILE_CONTROL_RESUME.
 --
--- * @fileRecvFriendNumber@: Friend number of the sender.
---
--- * @fileRecvFileNumber@: Friend-specific file number for this transfer.
---
--- * @fileRecvKind@: Meaning of the file.
---
--- * @fileRecvFileSize@: File size in bytes. Use UINT64_MAX for unknown or
--- streaming sizes.
---
--- * @fileRecvFilename@: File name sent with the request. This does not need to
--- match the real name.
+-- * @fileRecvFriendNumber@: The friend number of the friend who is sending
+--   the file transfer request.
+-- * @fileRecvFileNumber@: The friend-specific file number the data received
+--   is associated with.
+-- * @fileRecvKind@: The meaning of the file that was sent.
+-- * @fileRecvFileSize@: Size in bytes of the file the client wants to send,
+--   UINT64_MAX if unknown or streaming.
+-- * @fileRecvFilename@: Name of the file. Does not need to be the actual
+--   name. This name will be sent along with the file send request.
 data EventFileRecv = EventFileRecv
-    { fileRecvFriendNumber :: FriendNumber
-    , fileRecvFileNumber   :: FileNumber
-    , fileRecvKind         :: FileKind
-    , fileRecvFileSize     :: Word64
-    , fileRecvFilename     :: ByteString
+    { fileRecvFriendNumber    :: FriendNumber
+    , fileRecvFriendPublicKey :: PublicKey
+    , fileRecvFileNumber      :: FileNumber
+    , fileRecvFileSerial      :: FileSerial
+    , fileRecvKind            :: FileKind
+    , fileRecvFileSize        :: Word64
+    , fileRecvFilename        :: ByteString
     }
     deriving (Eq, Show)
 
@@ -366,10 +382,12 @@ data EventFileRecv = EventFileRecv
 -- * @fileRecvChunkPosition@: The file position of the first byte in data.
 -- * @fileRecvChunkData@: A byte array containing the received chunk.
 data EventFileRecvChunk = EventFileRecvChunk
-    { fileRecvChunkFriendNumber :: FriendNumber
-    , fileRecvChunkFileNumber   :: FileNumber
-    , fileRecvChunkPosition     :: Word64
-    , fileRecvChunkData         :: ByteString
+    { fileRecvChunkFriendNumber    :: FriendNumber
+    , fileRecvChunkFriendPublicKey :: PublicKey
+    , fileRecvChunkFileNumber      :: FileNumber
+    , fileRecvChunkFileSerial      :: FileSerial
+    , fileRecvChunkPosition        :: Word64
+    , fileRecvChunkData            :: ByteString
     }
     deriving (Eq, Show)
 
@@ -387,9 +405,11 @@ data EventFileRecvChunk = EventFileRecvChunk
 --   received is associated with.
 -- * @fileRecvControl@: The file control command received.
 data EventFileRecvControl = EventFileRecvControl
-    { fileRecvControlFriendNumber :: FriendNumber
-    , fileRecvControlFileNumber   :: FileNumber
-    , fileRecvControl             :: FileControl
+    { fileRecvControlFriendNumber    :: FriendNumber
+    , fileRecvControlFriendPublicKey :: PublicKey
+    , fileRecvControlFileNumber      :: FileNumber
+    , fileRecvControlFileSerial      :: FileSerial
+    , fileRecvControl                :: FileControl
     }
     deriving (Eq, Show)
 
@@ -405,9 +425,10 @@ data EventFileRecvControl = EventFileRecvControl
 -- * @conferenceInviteCookie@: A piece of data of variable length required to
 --   join the conference.
 data EventConferenceInvite = EventConferenceInvite
-    { conferenceInviteFriendNumber :: FriendNumber
-    , conferenceInviteType         :: ConferenceType
-    , conferenceInviteCookie       :: ByteString
+    { conferenceInviteFriendNumber    :: FriendNumber
+    , conferenceInviteFriendPublicKey :: PublicKey
+    , conferenceInviteType            :: ConferenceType
+    , conferenceInviteCookie          :: ByteString
     }
     deriving (Eq, Show)
 
@@ -421,6 +442,7 @@ data EventConferenceInvite = EventConferenceInvite
 --   conference to which we have connected.
 data EventConferenceConnected = EventConferenceConnected
     { conferenceConnectedConferenceNumber :: ConferenceNumber
+    , conferenceConnectedConferenceId     :: ConferenceId
     }
     deriving (Eq, Show)
 
@@ -432,6 +454,7 @@ data EventConferenceConnected = EventConferenceConnected
 --   conference the peer is in.
 data EventConferencePeerListChanged = EventConferencePeerListChanged
     { conferencePeerListChangedConferenceNumber :: ConferenceNumber
+    , conferencePeerListChangedConferenceId     :: ConferenceId
     }
     deriving (Eq, Show)
 
@@ -446,7 +469,9 @@ data EventConferencePeerListChanged = EventConferencePeerListChanged
 -- * @conferencePeerName@: A byte array containing the new nickname.
 data EventConferencePeerName = EventConferencePeerName
     { conferencePeerNameConferenceNumber :: ConferenceNumber
+    , conferencePeerNameConferenceId     :: ConferenceId
     , conferencePeerNamePeerNumber       :: ConferencePeerNumber
+    , conferencePeerNamePeerPublicKey    :: PublicKey
     , conferencePeerName                 :: ByteString
     }
     deriving (Eq, Show)
@@ -464,7 +489,9 @@ data EventConferencePeerName = EventConferencePeerName
 -- * @conferenceTitle@: The title data.
 data EventConferenceTitle = EventConferenceTitle
     { conferenceTitleConferenceNumber :: ConferenceNumber
+    , conferenceTitleConferenceId     :: ConferenceId
     , conferenceTitlePeerNumber       :: ConferencePeerNumber
+    , conferenceTitlePeerPublicKey    :: PublicKey
     , conferenceTitle                 :: ByteString
     }
     deriving (Eq, Show)
@@ -480,7 +507,9 @@ data EventConferenceTitle = EventConferenceTitle
 -- * @conferenceMessage@: The message data.
 data EventConferenceMessage = EventConferenceMessage
     { conferenceMessageConferenceNumber :: ConferenceNumber
+    , conferenceMessageConferenceId     :: ConferenceId
     , conferenceMessagePeerNumber       :: ConferencePeerNumber
+    , conferenceMessagePeerPublicKey    :: PublicKey
     , conferenceMessageType             :: MessageType
     , conferenceMessage                 :: ByteString
     }
@@ -493,9 +522,11 @@ data EventConferenceMessage = EventConferenceMessage
 -- * @groupPeerNamePeerNumber@: The ID of the peer who has changed their name.
 -- * @groupPeerName@: The name data.
 data EventGroupPeerName = EventGroupPeerName
-    { groupPeerNameGroupNumber :: GroupNumber
-    , groupPeerNamePeerNumber  :: GroupPeerNumber
-    , groupPeerName            :: ByteString
+    { groupPeerNameGroupNumber   :: GroupNumber
+    , groupPeerNameGroupChatId   :: GroupChatId
+    , groupPeerNamePeerNumber    :: GroupPeerNumber
+    , groupPeerNamePeerPublicKey :: PublicKey
+    , groupPeerName              :: ByteString
     }
     deriving (Eq, Show)
 
@@ -507,9 +538,11 @@ data EventGroupPeerName = EventGroupPeerName
 --   status.
 -- * @groupPeerStatus@: The new status of the peer.
 data EventGroupPeerStatus = EventGroupPeerStatus
-    { groupPeerStatusGroupNumber :: GroupNumber
-    , groupPeerStatusPeerNumber  :: GroupPeerNumber
-    , groupPeerStatus            :: UserStatus
+    { groupPeerStatusGroupNumber   :: GroupNumber
+    , groupPeerStatusGroupChatId   :: GroupChatId
+    , groupPeerStatusPeerNumber    :: GroupPeerNumber
+    , groupPeerStatusPeerPublicKey :: PublicKey
+    , groupPeerStatus              :: UserStatus
     }
     deriving (Eq, Show)
 
@@ -522,9 +555,11 @@ data EventGroupPeerStatus = EventGroupPeerStatus
 --   set to 0.
 -- * @groupTopic@: The topic data.
 data EventGroupTopic = EventGroupTopic
-    { groupTopicGroupNumber :: GroupNumber
-    , groupTopicPeerNumber  :: GroupPeerNumber
-    , groupTopic            :: ByteString
+    { groupTopicGroupNumber   :: GroupNumber
+    , groupTopicGroupChatId   :: GroupChatId
+    , groupTopicPeerNumber    :: GroupPeerNumber
+    , groupTopicPeerPublicKey :: PublicKey
+    , groupTopic              :: ByteString
     }
     deriving (Eq, Show)
 
@@ -535,6 +570,7 @@ data EventGroupTopic = EventGroupTopic
 -- * @groupPrivacyState@: The new privacy state.
 data EventGroupPrivacyState = EventGroupPrivacyState
     { groupPrivacyStateGroupNumber :: GroupNumber
+    , groupPrivacyStateGroupChatId :: GroupChatId
     , groupPrivacyState            :: GroupPrivacyState
     }
     deriving (Eq, Show)
@@ -546,6 +582,7 @@ data EventGroupPrivacyState = EventGroupPrivacyState
 -- * @groupVoiceState@: The new voice state.
 data EventGroupVoiceState = EventGroupVoiceState
     { groupVoiceStateGroupNumber :: GroupNumber
+    , groupVoiceStateGroupChatId :: GroupChatId
     , groupVoiceState            :: GroupVoiceState
     }
     deriving (Eq, Show)
@@ -558,6 +595,7 @@ data EventGroupVoiceState = EventGroupVoiceState
 -- * @groupTopicLock@: The new topic lock state.
 data EventGroupTopicLock = EventGroupTopicLock
     { groupTopicLockGroupNumber :: GroupNumber
+    , groupTopicLockGroupChatId :: GroupChatId
     , groupTopicLock            :: GroupTopicLock
     }
     deriving (Eq, Show)
@@ -570,6 +608,7 @@ data EventGroupTopicLock = EventGroupTopicLock
 -- * @groupPeerLimit@: The new peer limit for the group.
 data EventGroupPeerLimit = EventGroupPeerLimit
     { groupPeerLimitGroupNumber :: GroupNumber
+    , groupPeerLimitGroupChatId :: GroupChatId
     , groupPeerLimit            :: Word32
     }
     deriving (Eq, Show)
@@ -581,6 +620,7 @@ data EventGroupPeerLimit = EventGroupPeerLimit
 -- * @groupPassword@: The new group password.
 data EventGroupPassword = EventGroupPassword
     { groupPasswordGroupNumber :: GroupNumber
+    , groupPasswordGroupChatId :: GroupChatId
     , groupPassword            :: ByteString
     }
     deriving (Eq, Show)
@@ -595,11 +635,13 @@ data EventGroupPassword = EventGroupPassword
 -- * @groupMessageMessageId@: A pseudo message id that clients can use to
 --   uniquely identify this group message.
 data EventGroupMessage = EventGroupMessage
-    { groupMessageGroupNumber :: GroupNumber
-    , groupMessagePeerNumber  :: GroupPeerNumber
-    , groupMessageMessageType :: MessageType
-    , groupMessage            :: ByteString
-    , groupMessageMessageId   :: GroupMessageId
+    { groupMessageGroupNumber   :: GroupNumber
+    , groupMessageGroupChatId   :: GroupChatId
+    , groupMessagePeerNumber    :: GroupPeerNumber
+    , groupMessagePeerPublicKey :: PublicKey
+    , groupMessageMessageType   :: MessageType
+    , groupMessage              :: ByteString
+    , groupMessageMessageId     :: GroupMessageId
     }
     deriving (Eq, Show)
 
@@ -615,11 +657,13 @@ data EventGroupMessage = EventGroupMessage
 -- * @groupPrivateMessageMessageId@: A pseudo message id that clients can use
 --   to uniquely identify this group message.
 data EventGroupPrivateMessage = EventGroupPrivateMessage
-    { groupPrivateMessageGroupNumber :: GroupNumber
-    , groupPrivateMessagePeerNumber  :: GroupPeerNumber
-    , groupPrivateMessageMessageType :: MessageType
-    , groupPrivateMessage            :: ByteString
-    , groupPrivateMessageMessageId   :: GroupMessageId
+    { groupPrivateMessageGroupNumber   :: GroupNumber
+    , groupPrivateMessageGroupChatId   :: GroupChatId
+    , groupPrivateMessagePeerNumber    :: GroupPeerNumber
+    , groupPrivateMessagePeerPublicKey :: PublicKey
+    , groupPrivateMessageMessageType   :: MessageType
+    , groupPrivateMessage              :: ByteString
+    , groupPrivateMessageMessageId     :: GroupMessageId
     }
     deriving (Eq, Show)
 
@@ -630,9 +674,11 @@ data EventGroupPrivateMessage = EventGroupPrivateMessage
 -- * @groupCustomPacketPeerNumber@: The ID of the peer who sent the packet.
 -- * @groupCustomPacketData@: The packet data.
 data EventGroupCustomPacket = EventGroupCustomPacket
-    { groupCustomPacketGroupNumber :: GroupNumber
-    , groupCustomPacketPeerNumber  :: GroupPeerNumber
-    , groupCustomPacketData        :: ByteString
+    { groupCustomPacketGroupNumber   :: GroupNumber
+    , groupCustomPacketGroupChatId   :: GroupChatId
+    , groupCustomPacketPeerNumber    :: GroupPeerNumber
+    , groupCustomPacketPeerPublicKey :: PublicKey
+    , groupCustomPacketData          :: ByteString
     }
     deriving (Eq, Show)
 
@@ -644,9 +690,11 @@ data EventGroupCustomPacket = EventGroupCustomPacket
 --   packet.
 -- * @groupCustomPrivatePacketData@: The packet data.
 data EventGroupCustomPrivatePacket = EventGroupCustomPrivatePacket
-    { groupCustomPrivatePacketGroupNumber :: GroupNumber
-    , groupCustomPrivatePacketPeerNumber  :: GroupPeerNumber
-    , groupCustomPrivatePacketData        :: ByteString
+    { groupCustomPrivatePacketGroupNumber   :: GroupNumber
+    , groupCustomPrivatePacketGroupChatId   :: GroupChatId
+    , groupCustomPrivatePacketPeerNumber    :: GroupPeerNumber
+    , groupCustomPrivatePacketPeerPublicKey :: PublicKey
+    , groupCustomPrivatePacketData          :: ByteString
     }
     deriving (Eq, Show)
 
@@ -660,9 +708,10 @@ data EventGroupCustomPrivatePacket = EventGroupCustomPrivatePacket
 -- * @groupInviteGroupName@: The name of the group. In conferences, this is
 --   "title".
 data EventGroupInvite = EventGroupInvite
-    { groupInviteFriendNumber :: FriendNumber
-    , groupInviteInviteData   :: ByteString
-    , groupInviteGroupName    :: ByteString
+    { groupInviteFriendNumber    :: FriendNumber
+    , groupInviteFriendPublicKey :: PublicKey
+    , groupInviteInviteData      :: ByteString
+    , groupInviteGroupName       :: ByteString
     }
     deriving (Eq, Show)
 
@@ -674,8 +723,10 @@ data EventGroupInvite = EventGroupInvite
 --   should not be relied on for client behaviour and should be treated as a
 --   random value.
 data EventGroupPeerJoin = EventGroupPeerJoin
-    { groupPeerJoinGroupNumber :: GroupNumber
-    , groupPeerJoinPeerNumber  :: GroupPeerNumber
+    { groupPeerJoinGroupNumber   :: GroupNumber
+    , groupPeerJoinGroupChatId   :: GroupChatId
+    , groupPeerJoinPeerNumber    :: GroupPeerNumber
+    , groupPeerJoinPeerPublicKey :: PublicKey
     }
     deriving (Eq, Show)
 
@@ -690,11 +741,13 @@ data EventGroupPeerJoin = EventGroupPeerJoin
 -- * @groupPeerExitName@: The nickname of the peer who left the group.
 -- * @groupPeerExitPartMessage@: The parting message data.
 data EventGroupPeerExit = EventGroupPeerExit
-    { groupPeerExitGroupNumber :: GroupNumber
-    , groupPeerExitPeerNumber  :: GroupPeerNumber
-    , groupPeerExitExitType    :: GroupExitType
-    , groupPeerExitName        :: ByteString
-    , groupPeerExitPartMessage :: ByteString
+    { groupPeerExitGroupNumber   :: GroupNumber
+    , groupPeerExitGroupChatId   :: GroupChatId
+    , groupPeerExitPeerNumber    :: GroupPeerNumber
+    , groupPeerExitPeerPublicKey :: PublicKey
+    , groupPeerExitExitType      :: GroupExitType
+    , groupPeerExitName          :: ByteString
+    , groupPeerExitPartMessage   :: ByteString
     }
     deriving (Eq, Show)
 
@@ -705,6 +758,7 @@ data EventGroupPeerExit = EventGroupPeerExit
 --   has joined.
 data EventGroupSelfJoin = EventGroupSelfJoin
     { groupSelfJoinGroupNumber :: GroupNumber
+    , groupSelfJoinGroupChatId :: GroupChatId
     }
     deriving (Eq, Show)
 
@@ -715,6 +769,7 @@ data EventGroupSelfJoin = EventGroupSelfJoin
 -- * @groupJoinFailFailType@: The type of group rejection.
 data EventGroupJoinFail = EventGroupJoinFail
     { groupJoinFailGroupNumber :: GroupNumber
+    , groupJoinFailGroupChatId :: GroupChatId
     , groupJoinFailFailType    :: GroupJoinFail
     }
     deriving (Eq, Show)
@@ -735,10 +790,13 @@ data EventGroupJoinFail = EventGroupJoinFail
 --   of the event.
 -- * @groupModerationModType@: The type of event.
 data EventGroupModeration = EventGroupModeration
-    { groupModerationGroupNumber      :: GroupNumber
-    , groupModerationSourcePeerNumber :: GroupPeerNumber
-    , groupModerationTargetPeerNumber :: GroupPeerNumber
-    , groupModerationModType          :: GroupModEvent
+    { groupModerationGroupNumber         :: GroupNumber
+    , groupModerationGroupChatId         :: GroupChatId
+    , groupModerationSourcePeerNumber    :: GroupPeerNumber
+    , groupModerationSourcePeerPublicKey :: PublicKey
+    , groupModerationTargetPeerNumber    :: GroupPeerNumber
+    , groupModerationTargetPeerPublicKey :: PublicKey
+    , groupModerationModType             :: GroupModEvent
     }
     deriving (Eq, Show)
 
@@ -763,7 +821,7 @@ toxEventsIterate :: Tox -> IO (Either ErrEventsIterate [Event])
 toxEventsIterate (Tox tox) =
     callErrFun (Raw.tox_events_iterate tox nullPtr) >>= traverse peekEvents
 
--- | Decode an event batch and free it.
+-- | Read all events from a batch and free the batch.
 peekEvents :: EventsPtr -> IO [Event]
 peekEvents events =
     finally
@@ -839,7 +897,7 @@ peekEvent event = do
             GroupModeration <$> peekGroupModeration event
         EventTypeDhtNodesResponse ->
             DhtNodesResponse <$> peekDhtNodesResponse event
-        _ -> ioError $ userError "an event of a type the bindings don't know"
+        _ -> ioError $ userError "unknown event type"
 
 peekSelfConnectionStatus :: EventPtr -> IO EventSelfConnectionStatus
 peekSelfConnectionStatus event = do
@@ -865,6 +923,10 @@ peekFriendConnectionStatus event = do
         <$> (FriendNumber
                 <$> Raw.tox_event_friend_connection_status_get_friend_number
                     ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_friend_connection_status_get_friend_public_key
+                    ptr
+                >>= peekFixedBytes)
         <*> (fromCEnum
                 <$> Raw.tox_event_friend_connection_status_get_connection_status
                     ptr)
@@ -875,6 +937,9 @@ peekFriendLossyPacket event = do
     EventFriendLossyPacket
         <$> (FriendNumber
                 <$> Raw.tox_event_friend_lossy_packet_get_friend_number ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_friend_lossy_packet_get_friend_public_key ptr
+                >>= peekFixedBytes)
         <*> peekSizedBytes
                 (unConstPtr <$> Raw.tox_event_friend_lossy_packet_get_data ptr)
                 (Raw.tox_event_friend_lossy_packet_get_data_length ptr)
@@ -885,6 +950,10 @@ peekFriendLosslessPacket event = do
     EventFriendLosslessPacket
         <$> (FriendNumber
                 <$> Raw.tox_event_friend_lossless_packet_get_friend_number ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_friend_lossless_packet_get_friend_public_key
+                    ptr
+                >>= peekFixedBytes)
         <*> peekSizedBytes
                 (unConstPtr
                     <$> Raw.tox_event_friend_lossless_packet_get_data ptr)
@@ -895,6 +964,8 @@ peekFriendName event = do
     ptr <- unConstPtr <$> Raw.tox_event_get_friend_name event
     EventFriendName
         <$> (FriendNumber <$> Raw.tox_event_friend_name_get_friend_number ptr)
+        <*> (unConstPtr <$> Raw.tox_event_friend_name_get_friend_public_key ptr
+                >>= peekFixedBytes)
         <*> peekSizedBytes
                 (unConstPtr <$> Raw.tox_event_friend_name_get_name ptr)
                 (Raw.tox_event_friend_name_get_name_length ptr)
@@ -904,6 +975,9 @@ peekFriendStatus event = do
     ptr <- unConstPtr <$> Raw.tox_event_get_friend_status event
     EventFriendStatus
         <$> (FriendNumber <$> Raw.tox_event_friend_status_get_friend_number ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_friend_status_get_friend_public_key ptr
+                >>= peekFixedBytes)
         <*> (fromCEnum <$> Raw.tox_event_friend_status_get_status ptr)
 
 peekFriendStatusMessage :: EventPtr -> IO EventFriendStatusMessage
@@ -912,6 +986,10 @@ peekFriendStatusMessage event = do
     EventFriendStatusMessage
         <$> (FriendNumber
                 <$> Raw.tox_event_friend_status_message_get_friend_number ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_friend_status_message_get_friend_public_key
+                    ptr
+                >>= peekFixedBytes)
         <*> peekSizedBytes
                 (unConstPtr
                     <$> Raw.tox_event_friend_status_message_get_message ptr)
@@ -923,6 +1001,9 @@ peekFriendMessage event = do
     EventFriendMessage
         <$> (FriendNumber
                 <$> Raw.tox_event_friend_message_get_friend_number ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_friend_message_get_friend_public_key ptr
+                >>= peekFixedBytes)
         <*> (fromCEnum <$> Raw.tox_event_friend_message_get_type ptr)
         <*> peekSizedBytes
                 (unConstPtr <$> Raw.tox_event_friend_message_get_message ptr)
@@ -934,6 +1015,9 @@ peekFriendReadReceipt event = do
     EventFriendReadReceipt
         <$> (FriendNumber
                 <$> Raw.tox_event_friend_read_receipt_get_friend_number ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_friend_read_receipt_get_friend_public_key ptr
+                >>= peekFixedBytes)
         <*> (FriendMessageId
                 <$> Raw.tox_event_friend_read_receipt_get_message_id ptr)
 
@@ -942,6 +1026,9 @@ peekFriendTyping event = do
     ptr <- unConstPtr <$> Raw.tox_event_get_friend_typing event
     EventFriendTyping
         <$> (FriendNumber <$> Raw.tox_event_friend_typing_get_friend_number ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_friend_typing_get_friend_public_key ptr
+                >>= peekFixedBytes)
         <*> (toBool <$> Raw.tox_event_friend_typing_get_typing ptr)
 
 peekFileChunkRequest :: EventPtr -> IO EventFileChunkRequest
@@ -950,8 +1037,13 @@ peekFileChunkRequest event = do
     EventFileChunkRequest
         <$> (FriendNumber
                 <$> Raw.tox_event_file_chunk_request_get_friend_number ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_file_chunk_request_get_friend_public_key ptr
+                >>= peekFixedBytes)
         <*> (FileNumber
                 <$> Raw.tox_event_file_chunk_request_get_file_number ptr)
+        <*> (FileSerial
+                <$> Raw.tox_event_file_chunk_request_get_file_serial ptr)
         <*> Raw.tox_event_file_chunk_request_get_position ptr
         <*> (fromIntegral <$> Raw.tox_event_file_chunk_request_get_length ptr)
 
@@ -960,7 +1052,10 @@ peekFileRecv event = do
     ptr <- unConstPtr <$> Raw.tox_event_get_file_recv event
     EventFileRecv
         <$> (FriendNumber <$> Raw.tox_event_file_recv_get_friend_number ptr)
+        <*> (unConstPtr <$> Raw.tox_event_file_recv_get_friend_public_key ptr
+                >>= peekFixedBytes)
         <*> (FileNumber <$> Raw.tox_event_file_recv_get_file_number ptr)
+        <*> (FileSerial <$> Raw.tox_event_file_recv_get_file_serial ptr)
         <*> (FileKind <$> Raw.tox_event_file_recv_get_kind ptr)
         <*> Raw.tox_event_file_recv_get_file_size ptr
         <*> peekSizedBytes
@@ -973,7 +1068,11 @@ peekFileRecvChunk event = do
     EventFileRecvChunk
         <$> (FriendNumber
                 <$> Raw.tox_event_file_recv_chunk_get_friend_number ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_file_recv_chunk_get_friend_public_key ptr
+                >>= peekFixedBytes)
         <*> (FileNumber <$> Raw.tox_event_file_recv_chunk_get_file_number ptr)
+        <*> (FileSerial <$> Raw.tox_event_file_recv_chunk_get_file_serial ptr)
         <*> Raw.tox_event_file_recv_chunk_get_position ptr
         <*> peekSizedBytes
                 (unConstPtr <$> Raw.tox_event_file_recv_chunk_get_data ptr)
@@ -985,7 +1084,11 @@ peekFileRecvControl event = do
     EventFileRecvControl
         <$> (FriendNumber
                 <$> Raw.tox_event_file_recv_control_get_friend_number ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_file_recv_control_get_friend_public_key ptr
+                >>= peekFixedBytes)
         <*> (FileNumber <$> Raw.tox_event_file_recv_control_get_file_number ptr)
+        <*> (FileSerial <$> Raw.tox_event_file_recv_control_get_file_serial ptr)
         <*> (fromCEnum <$> Raw.tox_event_file_recv_control_get_control ptr)
 
 peekConferenceInvite :: EventPtr -> IO EventConferenceInvite
@@ -994,6 +1097,9 @@ peekConferenceInvite event = do
     EventConferenceInvite
         <$> (FriendNumber
                 <$> Raw.tox_event_conference_invite_get_friend_number ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_conference_invite_get_friend_public_key ptr
+                >>= peekFixedBytes)
         <*> (fromCEnum <$> Raw.tox_event_conference_invite_get_type ptr)
         <*> peekSizedBytes
                 (unConstPtr <$> Raw.tox_event_conference_invite_get_cookie ptr)
@@ -1004,15 +1110,23 @@ peekConferenceConnected event = do
     ptr <- unConstPtr <$> Raw.tox_event_get_conference_connected event
     EventConferenceConnected
         <$> (ConferenceNumber
-            <$> Raw.tox_event_conference_connected_get_conference_number ptr)
+                <$> Raw.tox_event_conference_connected_get_conference_number
+                    ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_conference_connected_get_conference_id ptr
+                >>= peekFixedBytes)
 
 peekConferencePeerListChanged :: EventPtr -> IO EventConferencePeerListChanged
 peekConferencePeerListChanged event = do
     ptr <- unConstPtr <$> Raw.tox_event_get_conference_peer_list_changed event
     EventConferencePeerListChanged
         <$> (ConferenceNumber
-            <$> Raw.tox_event_conference_peer_list_changed_get_conference_number
-                ptr)
+                <$> Raw.tox_event_conference_peer_list_changed_get_conference_number
+                    ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_conference_peer_list_changed_get_conference_id
+                    ptr
+                >>= peekFixedBytes)
 
 peekConferencePeerName :: EventPtr -> IO EventConferencePeerName
 peekConferencePeerName event = do
@@ -1021,8 +1135,14 @@ peekConferencePeerName event = do
         <$> (ConferenceNumber
                 <$> Raw.tox_event_conference_peer_name_get_conference_number
                     ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_conference_peer_name_get_conference_id ptr
+                >>= peekFixedBytes)
         <*> (ConferencePeerNumber
                 <$> Raw.tox_event_conference_peer_name_get_peer_number ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_conference_peer_name_get_peer_public_key ptr
+                >>= peekFixedBytes)
         <*> peekSizedBytes
                 (unConstPtr <$> Raw.tox_event_conference_peer_name_get_name ptr)
                 (Raw.tox_event_conference_peer_name_get_name_length ptr)
@@ -1033,8 +1153,13 @@ peekConferenceTitle event = do
     EventConferenceTitle
         <$> (ConferenceNumber
                 <$> Raw.tox_event_conference_title_get_conference_number ptr)
+        <*> (unConstPtr <$> Raw.tox_event_conference_title_get_conference_id ptr
+                >>= peekFixedBytes)
         <*> (ConferencePeerNumber
                 <$> Raw.tox_event_conference_title_get_peer_number ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_conference_title_get_peer_public_key ptr
+                >>= peekFixedBytes)
         <*> peekSizedBytes
                 (unConstPtr <$> Raw.tox_event_conference_title_get_title ptr)
                 (Raw.tox_event_conference_title_get_title_length ptr)
@@ -1045,8 +1170,14 @@ peekConferenceMessage event = do
     EventConferenceMessage
         <$> (ConferenceNumber
                 <$> Raw.tox_event_conference_message_get_conference_number ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_conference_message_get_conference_id ptr
+                >>= peekFixedBytes)
         <*> (ConferencePeerNumber
                 <$> Raw.tox_event_conference_message_get_peer_number ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_conference_message_get_peer_public_key ptr
+                >>= peekFixedBytes)
         <*> (fromCEnum <$> Raw.tox_event_conference_message_get_type ptr)
         <*> peekSizedBytes
                 (unConstPtr
@@ -1058,7 +1189,12 @@ peekGroupPeerName event = do
     ptr <- unConstPtr <$> Raw.tox_event_get_group_peer_name event
     EventGroupPeerName
         <$> (GroupNumber <$> Raw.tox_event_group_peer_name_get_group_number ptr)
+        <*> (unConstPtr <$> Raw.tox_event_group_peer_name_get_group_chat_id ptr
+                >>= peekFixedBytes)
         <*> (GroupPeerNumber <$> Raw.tox_event_group_peer_name_get_peer_id ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_group_peer_name_get_peer_public_key ptr
+                >>= peekFixedBytes)
         <*> peekSizedBytes
                 (unConstPtr <$> Raw.tox_event_group_peer_name_get_name ptr)
                 (Raw.tox_event_group_peer_name_get_name_length ptr)
@@ -1069,8 +1205,14 @@ peekGroupPeerStatus event = do
     EventGroupPeerStatus
         <$> (GroupNumber
                 <$> Raw.tox_event_group_peer_status_get_group_number ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_group_peer_status_get_group_chat_id ptr
+                >>= peekFixedBytes)
         <*> (GroupPeerNumber
                 <$> Raw.tox_event_group_peer_status_get_peer_id ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_group_peer_status_get_peer_public_key ptr
+                >>= peekFixedBytes)
         <*> (fromCEnum <$> Raw.tox_event_group_peer_status_get_status ptr)
 
 peekGroupTopic :: EventPtr -> IO EventGroupTopic
@@ -1078,7 +1220,11 @@ peekGroupTopic event = do
     ptr <- unConstPtr <$> Raw.tox_event_get_group_topic event
     EventGroupTopic
         <$> (GroupNumber <$> Raw.tox_event_group_topic_get_group_number ptr)
+        <*> (unConstPtr <$> Raw.tox_event_group_topic_get_group_chat_id ptr
+                >>= peekFixedBytes)
         <*> (GroupPeerNumber <$> Raw.tox_event_group_topic_get_peer_id ptr)
+        <*> (unConstPtr <$> Raw.tox_event_group_topic_get_peer_public_key ptr
+                >>= peekFixedBytes)
         <*> peekSizedBytes
                 (unConstPtr <$> Raw.tox_event_group_topic_get_topic ptr)
                 (Raw.tox_event_group_topic_get_topic_length ptr)
@@ -1089,6 +1235,9 @@ peekGroupPrivacyState event = do
     EventGroupPrivacyState
         <$> (GroupNumber
                 <$> Raw.tox_event_group_privacy_state_get_group_number ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_group_privacy_state_get_group_chat_id ptr
+                >>= peekFixedBytes)
         <*> (fromCEnum
                 <$> Raw.tox_event_group_privacy_state_get_privacy_state ptr)
 
@@ -1098,6 +1247,9 @@ peekGroupVoiceState event = do
     EventGroupVoiceState
         <$> (GroupNumber
                 <$> Raw.tox_event_group_voice_state_get_group_number ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_group_voice_state_get_group_chat_id ptr
+                >>= peekFixedBytes)
         <*> (fromCEnum <$> Raw.tox_event_group_voice_state_get_voice_state ptr)
 
 peekGroupTopicLock :: EventPtr -> IO EventGroupTopicLock
@@ -1106,6 +1258,8 @@ peekGroupTopicLock event = do
     EventGroupTopicLock
         <$> (GroupNumber
                 <$> Raw.tox_event_group_topic_lock_get_group_number ptr)
+        <*> (unConstPtr <$> Raw.tox_event_group_topic_lock_get_group_chat_id ptr
+                >>= peekFixedBytes)
         <*> (fromCEnum <$> Raw.tox_event_group_topic_lock_get_topic_lock ptr)
 
 peekGroupPeerLimit :: EventPtr -> IO EventGroupPeerLimit
@@ -1114,6 +1268,8 @@ peekGroupPeerLimit event = do
     EventGroupPeerLimit
         <$> (GroupNumber
                 <$> Raw.tox_event_group_peer_limit_get_group_number ptr)
+        <*> (unConstPtr <$> Raw.tox_event_group_peer_limit_get_group_chat_id ptr
+                >>= peekFixedBytes)
         <*> Raw.tox_event_group_peer_limit_get_peer_limit ptr
 
 peekGroupPassword :: EventPtr -> IO EventGroupPassword
@@ -1121,6 +1277,8 @@ peekGroupPassword event = do
     ptr <- unConstPtr <$> Raw.tox_event_get_group_password event
     EventGroupPassword
         <$> (GroupNumber <$> Raw.tox_event_group_password_get_group_number ptr)
+        <*> (unConstPtr <$> Raw.tox_event_group_password_get_group_chat_id ptr
+                >>= peekFixedBytes)
         <*> peekSizedBytes
                 (unConstPtr <$> Raw.tox_event_group_password_get_password ptr)
                 (Raw.tox_event_group_password_get_password_length ptr)
@@ -1130,7 +1288,11 @@ peekGroupMessage event = do
     ptr <- unConstPtr <$> Raw.tox_event_get_group_message event
     EventGroupMessage
         <$> (GroupNumber <$> Raw.tox_event_group_message_get_group_number ptr)
+        <*> (unConstPtr <$> Raw.tox_event_group_message_get_group_chat_id ptr
+                >>= peekFixedBytes)
         <*> (GroupPeerNumber <$> Raw.tox_event_group_message_get_peer_id ptr)
+        <*> (unConstPtr <$> Raw.tox_event_group_message_get_peer_public_key ptr
+                >>= peekFixedBytes)
         <*> (fromCEnum <$> Raw.tox_event_group_message_get_message_type ptr)
         <*> peekSizedBytes
                 (unConstPtr <$> Raw.tox_event_group_message_get_message ptr)
@@ -1143,8 +1305,14 @@ peekGroupPrivateMessage event = do
     EventGroupPrivateMessage
         <$> (GroupNumber
                 <$> Raw.tox_event_group_private_message_get_group_number ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_group_private_message_get_group_chat_id ptr
+                >>= peekFixedBytes)
         <*> (GroupPeerNumber
                 <$> Raw.tox_event_group_private_message_get_peer_id ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_group_private_message_get_peer_public_key ptr
+                >>= peekFixedBytes)
         <*> (fromCEnum
                 <$> Raw.tox_event_group_private_message_get_message_type ptr)
         <*> peekSizedBytes
@@ -1160,8 +1328,14 @@ peekGroupCustomPacket event = do
     EventGroupCustomPacket
         <$> (GroupNumber
                 <$> Raw.tox_event_group_custom_packet_get_group_number ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_group_custom_packet_get_group_chat_id ptr
+                >>= peekFixedBytes)
         <*> (GroupPeerNumber
                 <$> Raw.tox_event_group_custom_packet_get_peer_id ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_group_custom_packet_get_peer_public_key ptr
+                >>= peekFixedBytes)
         <*> peekSizedBytes
                 (unConstPtr <$> Raw.tox_event_group_custom_packet_get_data ptr)
                 (Raw.tox_event_group_custom_packet_get_data_length ptr)
@@ -1173,8 +1347,16 @@ peekGroupCustomPrivatePacket event = do
         <$> (GroupNumber
                 <$> Raw.tox_event_group_custom_private_packet_get_group_number
                     ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_group_custom_private_packet_get_group_chat_id
+                    ptr
+                >>= peekFixedBytes)
         <*> (GroupPeerNumber
                 <$> Raw.tox_event_group_custom_private_packet_get_peer_id ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_group_custom_private_packet_get_peer_public_key
+                    ptr
+                >>= peekFixedBytes)
         <*> peekSizedBytes
                 (unConstPtr
                     <$> Raw.tox_event_group_custom_private_packet_get_data ptr)
@@ -1185,6 +1367,8 @@ peekGroupInvite event = do
     ptr <- unConstPtr <$> Raw.tox_event_get_group_invite event
     EventGroupInvite
         <$> (FriendNumber <$> Raw.tox_event_group_invite_get_friend_number ptr)
+        <*> (unConstPtr <$> Raw.tox_event_group_invite_get_friend_public_key ptr
+                >>= peekFixedBytes)
         <*> peekSizedBytes
                 (unConstPtr <$> Raw.tox_event_group_invite_get_invite_data ptr)
                 (Raw.tox_event_group_invite_get_invite_data_length ptr)
@@ -1197,14 +1381,24 @@ peekGroupPeerJoin event = do
     ptr <- unConstPtr <$> Raw.tox_event_get_group_peer_join event
     EventGroupPeerJoin
         <$> (GroupNumber <$> Raw.tox_event_group_peer_join_get_group_number ptr)
+        <*> (unConstPtr <$> Raw.tox_event_group_peer_join_get_group_chat_id ptr
+                >>= peekFixedBytes)
         <*> (GroupPeerNumber <$> Raw.tox_event_group_peer_join_get_peer_id ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_group_peer_join_get_peer_public_key ptr
+                >>= peekFixedBytes)
 
 peekGroupPeerExit :: EventPtr -> IO EventGroupPeerExit
 peekGroupPeerExit event = do
     ptr <- unConstPtr <$> Raw.tox_event_get_group_peer_exit event
     EventGroupPeerExit
         <$> (GroupNumber <$> Raw.tox_event_group_peer_exit_get_group_number ptr)
+        <*> (unConstPtr <$> Raw.tox_event_group_peer_exit_get_group_chat_id ptr
+                >>= peekFixedBytes)
         <*> (GroupPeerNumber <$> Raw.tox_event_group_peer_exit_get_peer_id ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_group_peer_exit_get_peer_public_key ptr
+                >>= peekFixedBytes)
         <*> (fromCEnum <$> Raw.tox_event_group_peer_exit_get_exit_type ptr)
         <*> peekSizedBytes
                 (unConstPtr <$> Raw.tox_event_group_peer_exit_get_name ptr)
@@ -1219,12 +1413,16 @@ peekGroupSelfJoin event = do
     ptr <- unConstPtr <$> Raw.tox_event_get_group_self_join event
     EventGroupSelfJoin
         <$> (GroupNumber <$> Raw.tox_event_group_self_join_get_group_number ptr)
+        <*> (unConstPtr <$> Raw.tox_event_group_self_join_get_group_chat_id ptr
+                >>= peekFixedBytes)
 
 peekGroupJoinFail :: EventPtr -> IO EventGroupJoinFail
 peekGroupJoinFail event = do
     ptr <- unConstPtr <$> Raw.tox_event_get_group_join_fail event
     EventGroupJoinFail
         <$> (GroupNumber <$> Raw.tox_event_group_join_fail_get_group_number ptr)
+        <*> (unConstPtr <$> Raw.tox_event_group_join_fail_get_group_chat_id ptr
+                >>= peekFixedBytes)
         <*> (fromCEnum <$> Raw.tox_event_group_join_fail_get_fail_type ptr)
 
 peekGroupModeration :: EventPtr -> IO EventGroupModeration
@@ -1233,10 +1431,20 @@ peekGroupModeration event = do
     EventGroupModeration
         <$> (GroupNumber
                 <$> Raw.tox_event_group_moderation_get_group_number ptr)
+        <*> (unConstPtr <$> Raw.tox_event_group_moderation_get_group_chat_id ptr
+                >>= peekFixedBytes)
         <*> (GroupPeerNumber
                 <$> Raw.tox_event_group_moderation_get_source_peer_id ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_group_moderation_get_source_peer_public_key
+                    ptr
+                >>= peekFixedBytes)
         <*> (GroupPeerNumber
                 <$> Raw.tox_event_group_moderation_get_target_peer_id ptr)
+        <*> (unConstPtr
+                <$> Raw.tox_event_group_moderation_get_target_peer_public_key
+                    ptr
+                >>= peekFixedBytes)
         <*> (fromCEnum <$> Raw.tox_event_group_moderation_get_mod_type ptr)
 
 peekDhtNodesResponse :: EventPtr -> IO EventDhtNodesResponse
